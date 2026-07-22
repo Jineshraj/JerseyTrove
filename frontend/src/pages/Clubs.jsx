@@ -5,6 +5,7 @@ import MobileFilterSheet from "../components/all/MobileFilterSheet";
 import MobileSortSheet from "../components/all/MobileSortSheet";
 import SortMenu from "../components/all/SortMenu";
 import useProductFilters from "../hooks/useProductFilters";
+import API_BASE_URL from "../utils/api";
 
 const Clubs = () => {
   // Data state
@@ -24,6 +25,8 @@ const Clubs = () => {
     clearFilters,
     applyFilters,
     setCategory,
+    teamSearch,
+    setTeamSearch,
   } = useProductFilters();
 
   // Fetch products once on load
@@ -31,7 +34,7 @@ const Clubs = () => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
-        const response = await fetch("http://localhost:5000/api/products");
+        const response = await fetch(`${API_BASE_URL}/api/products`);
         if (!response.ok) {
           throw new Error("Failed to fetch products");
         }
@@ -73,10 +76,24 @@ const Clubs = () => {
     <div className="bg-white">
       <div className="mx-auto max-w-[1400px] px-4 pb-16 pt-20 sm:px-5 sm:pb-24 lg:px-6">
         <div className="border-b border-gray-200 pb-8">
-          <h1 className="text-5xl font-black text-gray-900">Clubs</h1>
-          <p className="mt-3 text-base text-gray-500">
-            Club colors, matchday to everyday.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-4xl font-black text-gray-900 sm:text-5xl">
+                {teamSearch ? `Clubs — ${teamSearch}` : "Clubs"}
+              </h1>
+              <p className="mt-3 text-base text-gray-500">
+                Club colors, matchday to everyday.
+              </p>
+            </div>
+            {teamSearch && (
+              <button
+                onClick={() => setTeamSearch("")}
+                className="rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-slate-700 hover:border-black hover:text-black"
+              >
+                Clear Club Filter (Showing: {teamSearch}) ✕
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mt-8 grid gap-8 md:grid-cols-[260px_1fr] md:gap-10 lg:grid-cols-[280px_1fr]">

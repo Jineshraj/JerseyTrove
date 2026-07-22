@@ -1,17 +1,20 @@
-// src/components/layout/Layout.jsx
 import { Outlet } from "react-router-dom";
 import Navbar from "./Navbar";
+import Footer from "./Footer";
 
 const Layout = () => {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="flex min-h-screen flex-col bg-white">
       {/* The Navbar floats at the very top */}
       <Navbar />
 
-      {/* pt-16 pushes your page content down 64px so the Navbar doesn't cover it */}
-      <main className="pt-16">
+      {/* Main page content area */}
+      <main className="flex-1 pt-16">
         <Outlet />
       </main>
+
+      {/* Global Black Footer rendered on all pages */}
+      <Footer />
     </div>
   );
 };

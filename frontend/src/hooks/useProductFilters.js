@@ -1,18 +1,55 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 
 // Shared filter + sort logic for product lists
 const useProductFilters = () => {
-  // User selections
-  const [filters, setFilters] = useState({
-    fitType: [],
-    collarType: [],
-    quality: [],
+  const [searchParams] = useSearchParams();
+
+  // User selections initialized from URL query params if present
+  const [filters, setFilters] = useState(() => {
+    const fitVal = searchParams.get("fitType");
+    const collarVal = searchParams.get("collarType");
+    const qualityVal = searchParams.get("quality");
+
+    return {
+      fitType: fitVal ? [fitVal] : [],
+      collarType: collarVal ? [collarVal] : [],
+      quality: qualityVal ? [qualityVal] : [],
+    };
   });
 
   // Optional category filter (Retro, Club, National Team, Current, etc.)
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(() => searchParams.get("category") || "");
+
+  // Optional team / search keyword filter (e.g., Real Madrid, Barcelona)
+  const [teamSearch, setTeamSearch] = useState(() => searchParams.get("team") || searchParams.get("search") || "");
 
   const [sortBy, setSortBy] = useState("");
+
+  // Sync state if URL query parameters change
+  useEffect(() => {
+    const fitVal = searchParams.get("fitType");
+    const collarVal = searchParams.get("collarType");
+    const qualityVal = searchParams.get("quality");
+    const catVal = searchParams.get("category");
+    const teamVal = searchParams.get("team") || searchParams.get("search");
+
+    setFilters({
+      fitType: fitVal ? [fitVal] : [],
+      collarType: collarVal ? [collarVal] : [],
+      quality: qualityVal ? [qualityVal] : [],
+    });
+
+    if (catVal) {
+      setCategory(catVal);
+    }
+
+    if (teamVal) {
+      setTeamSearch(teamVal);
+    } else {
+      setTeamSearch("");
+    }
+  }, [searchParams]);
 
   // Toggle a single filter value in a group
   const toggleFilter = (group, value) => {
@@ -28,17 +65,29 @@ const useProductFilters = () => {
   const clearFilters = () => {
     setFilters({ fitType: [], collarType: [], quality: [] });
     setCategory("");
+    setTeamSearch("");
   };
 
   // Apply filters + sort to any product list
   const applyFilters = (products) => {
     let result = [...products];
 
+    // Filter by category (e.g. Club, Retro, National Team)
     if (category) {
       result = result.filter((item) =>
         Array.isArray(item.categories)
-          ? item.categories.includes(category)
-          : item.category === category,
+          ? item.categories.some((c) => String(c).toLowerCase() === category.toLowerCase())
+          : String(item.category).toLowerCase() === category.toLowerCase(),
+      );
+    }
+
+    // Filter by specific team / search keyword (e.g. Real Madrid)
+    if (teamSearch) {
+      const q = teamSearch.toLowerCase().trim();
+      result = result.filter(
+        (item) =>
+          (item.team && String(item.team).toLowerCase().includes(q)) ||
+          (item.name && String(item.name).toLowerCase().includes(q)),
       );
     }
 
@@ -77,12 +126,14 @@ const useProductFilters = () => {
 
   // For memoized lists if needed by caller
   const useFilteredProducts = (products) =>
-    useMemo(() => applyFilters(products), [products, filters, sortBy]);
+    useMemo(() => applyFilters(products), [products, filters, category, teamSearch, sortBy]);
 
   return {
     filters,
     category,
     setCategory,
+    teamSearch,
+    setTeamSearch,
     sortBy,
     setSortBy,
     toggleFilter,

@@ -5,6 +5,7 @@ import MobileFilterSheet from "../components/all/MobileFilterSheet";
 import MobileSortSheet from "../components/all/MobileSortSheet";
 import SortMenu from "../components/all/SortMenu";
 import useProductFilters from "../hooks/useProductFilters";
+import API_BASE_URL from "../utils/api";
 
 const All = () => {
   // Data state
@@ -30,7 +31,7 @@ const All = () => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
-        const response = await fetch("http://localhost:5000/api/products");
+        const response = await fetch(`${API_BASE_URL}/api/products`);
         if (!response.ok) {
           throw new Error("Failed to fetch products");
         }

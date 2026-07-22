@@ -7,16 +7,20 @@ import collarJersey from "../assets/collarJersey.jpeg";
 import fullSleeve from "../assets/fullSleeve.jpeg";
 import oversizeJersey from "../assets/oversizeJersey.jpeg";
 import normalJersey from "../assets/normalJersey.jpeg";
+import API_BASE_URL from "../utils/api";
 
 const Home = () => {
   const [retroJerseys, setRetroJerseys] = useState([]);
-  const [isRetroLoading, setIsRetroLoading] = useState(true);
+  const [latestJerseys, setLatestJerseys] = useState([]);
+  const [heroJerseys, setHeroJerseys] = useState([]);
+  const [activeHeroIdx, setActiveHeroIdx] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const fetchRetroProducts = async () => {
+    const fetchHomeProducts = async () => {
       try {
-        setIsRetroLoading(true);
-        const response = await fetch("http://localhost:5000/api/products");
+        setIsLoading(true);
+        const response = await fetch(`${API_BASE_URL}/api/products`);
         if (!response.ok) {
           throw new Error("Failed to fetch products");
         }
@@ -24,6 +28,11 @@ const Home = () => {
         const payload = await response.json();
         const items = payload.data || payload.products || payload;
         const products = Array.isArray(items) ? items : [];
+
+        if (products.length > 0) {
+          setHeroJerseys(products.slice(0, 5));
+          setLatestJerseys(products.slice(0, 10));
+        }
 
         const retroItems = products.filter((product) =>
           Array.isArray(product.categories)
@@ -36,15 +45,27 @@ const Home = () => {
 
         setRetroJerseys(retroItems.slice(0, 10));
       } catch (error) {
-        console.error("Error fetching retro jerseys:", error);
+        console.error("Error fetching products:", error);
         setRetroJerseys([]);
+        setLatestJerseys([]);
       } finally {
-        setIsRetroLoading(false);
+        setIsLoading(false);
       }
     };
 
-    fetchRetroProducts();
+    fetchHomeProducts();
   }, []);
+
+  // Auto-advance hero carousel every 4 seconds
+  useEffect(() => {
+    if (heroJerseys.length <= 1) return;
+    const interval = setInterval(() => {
+      setActiveHeroIdx((prev) => (prev + 1) % heroJerseys.length);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [heroJerseys.length]);
+
+  const currentHeroItem = heroJerseys[activeHeroIdx];
 
   return (
     <div className="w-full bg-white">
@@ -78,144 +99,255 @@ const Home = () => {
             <div className="mt-8 flex flex-wrap gap-4">
               <Link
                 to="/all"
-                className="rounded-full border border-white/60 px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] transition hover:bg-white hover:text-black"
+                className="rounded-none border border-white px-8 py-3.5 text-xs font-bold uppercase tracking-[0.2em] bg-black text-white hover:bg-white hover:text-black transition"
               >
                 Shop All
               </Link>
               <Link
                 to="/retro"
-                className="rounded-full bg-white px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] text-black transition hover:bg-white/80"
+                className="rounded-none bg-white px-8 py-3.5 text-xs font-bold uppercase tracking-[0.2em] text-black hover:bg-white/90 transition"
               >
                 Retro
               </Link>
             </div>
           </div>
 
-          <div className="relative w-full max-w-sm self-end rounded-3xl border border-white/15 bg-white/5 p-4 backdrop-blur">
-            <img
-              src="https://images.unsplash.com/photo-1518605368461-1ee7c5147814?auto=format&fit=crop&w=900&q=80"
-              alt="Featured kit"
-              className="h-80 w-full rounded-2xl object-cover"
-              loading="lazy"
-              decoding="async"
-            />
-            <div className="mt-4 flex items-center justify-between text-xs uppercase tracking-[0.2em] text-white/70">
-              <span>Featured</span>
-              <span>Rs 2,799</span>
-            </div>
+          {/* DYNAMIC HERO ROTATING SPOTLIGHT */}
+          <div className="relative w-full max-w-sm self-end rounded-3xl border border-white/15 bg-white/5 p-4 backdrop-blur transition-all duration-500">
+            {currentHeroItem ? (
+              <div>
+                <Link to={`/product/${currentHeroItem._id || currentHeroItem.id}`}>
+                  <div className="relative h-80 w-full overflow-hidden rounded-2xl">
+                    <img
+                      src={
+                        currentHeroItem.images?.[0] ||
+                        currentHeroItem.imageUrl ||
+                        currentHeroItem.image
+                      }
+                      alt={currentHeroItem.name}
+                      className="h-full w-full object-cover transition-all duration-700 hover:scale-105"
+                      loading="lazy"
+                    />
+                    {/* Subtle Top Counter */}
+                    <div className="absolute top-3 right-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-mono tracking-widest text-white/80 backdrop-blur">
+                      0{activeHeroIdx + 1} / 0{heroJerseys.length}
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between text-xs uppercase tracking-[0.2em] text-white font-semibold">
+                    <span className="truncate max-w-[200px]">
+                      {currentHeroItem.name}
+                    </span>
+                    <span>₹{currentHeroItem.price || 399}</span>
+                  </div>
+                </Link>
+
+                {/* Sleek Studio Progress Lines */}
+                {heroJerseys.length > 1 && (
+                  <div className="mt-3 flex items-center justify-between gap-1.5 pt-2">
+                    {heroJerseys.map((_, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setActiveHeroIdx(idx)}
+                        aria-label={`Slide ${idx + 1}`}
+                        className="flex-1 h-1 rounded-full overflow-hidden bg-white/20 transition-all"
+                      >
+                        <div
+                          className={`h-full bg-white transition-all duration-500 ${
+                            idx === activeHeroIdx ? "w-full" : "w-0"
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                <img
+                  src="https://images.unsplash.com/photo-1518605368461-1ee7c5147814?auto=format&fit=crop&w=900&q=80"
+                  alt="Featured kit"
+                  className="h-80 w-full rounded-2xl object-cover"
+                  loading="lazy"
+                />
+                <div className="mt-4 flex items-center justify-between text-xs uppercase tracking-[0.2em] text-white/70">
+                  <span>Featured</span>
+                  <span>₹399</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
       {/* FIT & DETAILS GRID */}
-      <section className="bg-white mt-12">
-        <div className="mx-auto max-w-[1200px] px-4 pb-12 sm:px-6 lg:px-8">
+      <section className="bg-slate-100 py-16">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
           <p className="text-3xl font-semibold text-slate-900 sm:text-4xl">
             Shop By Category
           </p>
 
           <div className="mt-6 grid gap-6 lg:h-[600px] lg:grid-cols-[1.05fr_0.95fr]">
-            {/* LEFT COLUMN */}
-            <div className="group relative aspect-[4/5] cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:h-full lg:min-h-0">
+            {/* LEFT COLUMN: OVERSIZED */}
+            <Link
+              to="/all?fitType=Oversize"
+              className="group relative aspect-[4/5] cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:h-full lg:min-h-0 block"
+            >
               <img
                 src={oversizeJersey}
                 alt="Oversized fit"
-                // Added 'absolute inset-0' here!
                 className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.25,0.46,0.45,0.94)] group-hover:scale-105"
                 loading="lazy"
-                decoding="async"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
-              <div className="absolute bottom-5 left-5 rounded-full bg-white/90 px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm backdrop-blur transition-transform duration-500 group-hover:-translate-y-1">
+              <div className="absolute bottom-5 left-5 rounded-none bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm transition-transform duration-500 group-hover:-translate-y-1">
                 Oversized
               </div>
-            </div>
+            </Link>
 
             {/* RIGHT COLUMN */}
-            {/* Added lg:min-h-0 here to force the flex column to respect the 600px height */}
             <div className="flex flex-col gap-6 lg:h-full lg:min-h-0">
-              {/* TOP RIGHT */}
-              {/* Added lg:min-h-0 here so the top half shrinks perfectly */}
-              <div className="group relative aspect-[4/3] flex-1 cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:min-h-0">
+              {/* TOP RIGHT: COLLAR */}
+              <Link
+                to="/all?collarType=Collar"
+                className="group relative aspect-[4/3] flex-1 cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:min-h-0 block"
+              >
                 <img
                   src={collarJersey}
                   alt="Collar detail"
-                  // Added 'absolute inset-0' here!
                   className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.25,0.46,0.45,0.94)] group-hover:scale-105"
                   loading="lazy"
-                  decoding="async"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
-                <div className="absolute bottom-5 left-5 rounded-full bg-white/90 px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm backdrop-blur transition-transform duration-500 group-hover:-translate-y-1">
+                <div className="absolute bottom-5 left-5 rounded-none bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm transition-transform duration-500 group-hover:-translate-y-1">
                   Collar
                 </div>
-              </div>
+              </Link>
 
               {/* BOTTOM RIGHT SPLIT */}
-              {/* Added lg:min-h-0 here so the bottom half shrinks perfectly */}
               <div className="grid flex-1 gap-6 sm:grid-cols-2 lg:min-h-0">
-                <div className="group relative aspect-square cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:h-full lg:min-h-0">
+                {/* NORMAL */}
+                <Link
+                  to="/all?fitType=Normal"
+                  className="group relative aspect-square cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:h-full lg:min-h-0 block"
+                >
                   <img
                     src={normalJersey}
                     alt="Normal fit"
-                    // Added 'absolute inset-0' here!
                     className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.25,0.46,0.45,0.94)] group-hover:scale-105"
                     loading="lazy"
-                    decoding="async"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
-                  <div className="absolute bottom-5 left-5 rounded-full bg-white/90 px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm backdrop-blur transition-transform duration-500 group-hover:-translate-y-1">
+                  <div className="absolute bottom-5 left-5 rounded-none bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm transition-transform duration-500 group-hover:-translate-y-1">
                     Normal
                   </div>
-                </div>
+                </Link>
 
-                <div className="group relative aspect-square cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:h-full lg:min-h-0">
+                {/* FULL SLEEVE */}
+                <Link
+                  to="/all?fitType=Full+Sleeve"
+                  className="group relative aspect-square cursor-pointer overflow-hidden rounded-3xl bg-slate-100 shadow-sm lg:aspect-auto lg:h-full lg:min-h-0 block"
+                >
                   <img
                     src={fullSleeve}
                     alt="Full sleeve"
-                    // Added 'absolute inset-0' here!
                     className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.25,0.46,0.45,0.94)] group-hover:scale-105"
                     loading="lazy"
-                    decoding="async"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
-                  <div className="absolute bottom-5 left-5 rounded-full bg-white/90 px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm backdrop-blur transition-transform duration-500 group-hover:-translate-y-1">
+                  <div className="absolute bottom-5 left-5 rounded-none bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-900 shadow-sm transition-transform duration-500 group-hover:-translate-y-1">
                     Full Sleeve
                   </div>
-                </div>
+                </Link>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* STATEMENT */}
-      <section className="bg-slate-100">
-        <div className="mx-auto grid max-w-[1200px] gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1.2fr_0.8fr] lg:px-8">
-          <div>
-            <p className="text-base uppercase tracking-[0.25em] text-slate-400">
-              A Symphony of Heritage
-            </p>
-            <h1 className="mt-4 text-4xl font-bold text-slate-900 sm:text-6xl">
-              Heritage and performance,
-              <br /> tailored for matchdays and the street.
-            </h1>
+      {/* STATEMENT + LATEST DROPS (ONE-LINE SCROLL) */}
+      <section className="bg-white py-16 border-t border-slate-100">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+          <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr]">
+            <div>
+              <p className="text-base uppercase tracking-[0.25em] text-slate-400 font-semibold">
+                A Symphony of Heritage
+              </p>
+              <h1 className="mt-4 text-4xl font-bold text-slate-900 sm:text-6xl leading-tight">
+                Heritage and performance,
+                <br /> tailored for matchdays and the street.
+              </h1>
+            </div>
+            <div className="flex flex-col justify-center space-y-4 text-base text-slate-600">
+              <p>
+                We collect limited drops, retro reissues, and everyday icons so
+                your wardrobe feels like a highlight reel.
+              </p>
+              <p>
+                Built for comfort, finished with detail, and verified regularly so
+                you can shop with confidence.
+              </p>
+              <Link
+                to="/latest"
+                className="inline-flex items-center gap-2 text-lg underline underline-offset-2 font-semibold uppercase tracking-[0.2em] text-slate-900"
+              >
+                See latest drops <ArrowRight size={14} />
+              </Link>
+            </div>
           </div>
-          <div className="flex flex-col justify-center space-y-4 text-base text-slate-600">
-            <p>
-              We collect limited drops, retro reissues, and everyday icons so
-              your wardrobe feels like a highlight reel.
-            </p>
-            <p>
-              Built for comfort, finished with detail, and verified regularly so
-              you can shop with confidence.
-            </p>
-            <Link
-              to="/latest"
-              className="inline-flex items-center gap-2 text-lg underline underline-offset-2 font-semibold uppercase tracking-[0.2em] text-slate-900"
-            >
-              See latest drops <ArrowRight size={14} />
-            </Link>
+
+          {/* LATEST DROPS ONE-LINE SCROLL */}
+          <div className="no-scrollbar mt-12 -mx-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+            {isLoading ? (
+              <div className="flex h-44 items-center justify-center">
+                <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-300 border-t-slate-900"></div>
+              </div>
+            ) : latestJerseys.length === 0 ? (
+              <div className="py-8 text-sm text-slate-500">
+                No jerseys available right now.
+              </div>
+            ) : (
+              <div className="flex gap-5">
+                {latestJerseys.map((jersey) => (
+                  <div
+                    key={jersey._id || jersey.id}
+                    className="w-[76vw] min-w-[260px] max-w-[320px] shrink-0 sm:w-[320px]"
+                  >
+                    <ProductCard
+                      theme="light"
+                      imageHeightClassName="h-[300px] sm:h-[350px] lg:h-[450px]"
+                      product={{
+                        id: jersey._id || jersey.id,
+                        name: jersey.name,
+                        price: jersey.price,
+                        image:
+                          jersey.images?.[0] ||
+                          jersey.imageUrl ||
+                          jersey.image,
+                        hoverImage: jersey.images?.[1] || jersey.hoverImage,
+                        collarType: jersey.collarType,
+                        quality: jersey.quality,
+                      }}
+                    />
+                  </div>
+                ))}
+                <Link
+                  to="/latest"
+                  className="flex w-[76vw] min-w-[260px] max-w-[320px] shrink-0 items-center justify-center rounded-2xl border border-slate-100 bg-white p-6 text-center shadow-sm transition hover:border-slate-300 hover:shadow-md sm:w-[320px]"
+                >
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
+                      Fresh Inventory
+                    </p>
+                    <p className="text-lg font-bold text-slate-900">
+                      Explore All Latest
+                    </p>
+                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      View Collection <ArrowRight size={14} />
+                    </span>
+                  </div>
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -236,7 +368,7 @@ const Home = () => {
           </div>
 
           <div className="no-scrollbar mt-10 -mx-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-            {isRetroLoading ? (
+            {isLoading ? (
               <div className="flex h-44 items-center justify-center">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-white/30 border-t-white"></div>
               </div>
@@ -315,12 +447,13 @@ const Home = () => {
               "Arsenal",
               "Liverpool",
             ].map((club) => (
-              <div
+              <Link
                 key={club}
-                className="rounded-full border border-slate-200 px-4 py-3 text-center text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500"
+                to={`/clubs?team=${encodeURIComponent(club)}`}
+                className="rounded-none border border-slate-300 bg-white px-4 py-3.5 text-center text-[11px] font-bold uppercase tracking-[0.15em] text-slate-900 transition hover:border-black hover:bg-black hover:text-white"
               >
                 {club}
-              </div>
+              </Link>
             ))}
           </div>
         </div>

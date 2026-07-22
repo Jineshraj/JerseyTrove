@@ -5,10 +5,12 @@ import AdminHeader from "../components/admin/AdminHeader.jsx";
 import JerseyList from "../components/admin/JerseyList.jsx";
 import JerseyFormModal from "../components/admin/JerseyFormModal.jsx";
 import ConfirmModal from "../components/admin/ConfirmModal.jsx";
+import AdminOrdersSection from "../components/admin/AdminOrdersSection.jsx";
 import {
   uploadToCloudinary,
   uploadMultipleToCloudinary,
 } from "../utils/cloudinary.js";
+import API_BASE_URL from "../utils/api.js";
 
 // Shape of the jersey form (used for reset + default values)
 const initialForm = {
@@ -49,7 +51,7 @@ const Admin = () => {
   const fetchJerseys = async () => {
     try {
       setIsLoading(true);
-      const response = await fetch("http://localhost:5000/api/products");
+      const response = await fetch(`${API_BASE_URL}/api/products?includeArchived=true`);
       if (!response.ok) {
         throw new Error("JERSEYS CANT BE FETCHED AT THE MOMENT");
       }
@@ -221,8 +223,8 @@ const Admin = () => {
 
       const method = editingId ? "PUT" : "POST";
       const url = editingId
-        ? `http://localhost:5000/api/products/${editingId}`
-        : "http://localhost:5000/api/products";
+        ? `${API_BASE_URL}/api/products/${editingId}`
+        : `${API_BASE_URL}/api/products`;
 
       const response = await fetch(url, {
         method,
@@ -270,7 +272,7 @@ const Admin = () => {
     if (!deleteTarget?._id) return;
     try {
       const response = await fetch(
-        `http://localhost:5000/api/products/${deleteTarget._id}`,
+        `${API_BASE_URL}/api/products/${deleteTarget._id}`,
         { method: "DELETE" },
       );
       if (!response.ok) {
@@ -302,7 +304,7 @@ const Admin = () => {
     if (!verifyTarget?._id) return;
     try {
       const response = await fetch(
-        `http://localhost:5000/api/products/${verifyTarget._id}`,
+        `${API_BASE_URL}/api/products/${verifyTarget._id}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -332,6 +334,9 @@ const Admin = () => {
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 pb-10 pt-8 sm:gap-10 sm:px-6 sm:pb-16 sm:pt-12">
         {/* Header actions are handlers (navigation + open modal) */}
         <AdminHeader onHome={() => navigate("/")} onNew={openNewJersey} />
+
+        {/* Live Order Payment Verification Section */}
+        <AdminOrdersSection />
 
         {/* List view gets state + handlers + helper text */}
         <JerseyList

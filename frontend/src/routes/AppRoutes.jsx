@@ -3,7 +3,10 @@ import { Routes, Route } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import Home from "../pages/Home";
 import Login from "../pages/Login";
+import Signup from "../pages/Signup";
+import ForgotPassword from "../pages/ForgotPassword";
 import ProtectedRoutes from "./ProtectedRoutes";
+import AdminRoute from "./AdminRoute";
 import All from "../pages/All";
 import Admin from "../pages/Admin";
 import Latest from "../pages/Latest";
@@ -13,11 +16,14 @@ import Clubs from "../pages/Clubs";
 import ProductDetails from "../pages/ProductDetails";
 import Cart from "../pages/Cart";
 import Checkout from "../pages/Checkout";
+import Orders from "../pages/Orders";
+import Favourites from "../pages/Favourites";
+import Profile from "../pages/Profile";
 
 const AppRoutes = () => {
   return (
     <Routes>
-      {/* Any route inside this block gets the Navbar automatically! */}
+      {/* Any route inside this block gets the Navbar and Footer automatically! */}
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/all" element={<All />} />
@@ -31,15 +37,21 @@ const AppRoutes = () => {
         <Route element={<ProtectedRoutes />}>
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
-          <Route path="/orders" element />
-          <Route path="/favourite" element />
-          <Route path="/profile" element />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/favourite" element={<Favourites />} />
+          <Route path="/profile" element={<Profile />} />
         </Route>
       </Route>
 
-      {/* Put Auth routes outside the Layout if you don't want the Navbar on them */}
+      {/* Auth routes */}
       <Route path="/login" element={<Login />} />
-      <Route path="/admin" element={<Admin />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+
+      {/* PROTECTED ADMIN ROUTE: Only accessible by authenticated Admins */}
+      <Route element={<AdminRoute />}>
+        <Route path="/admin" element={<Admin />} />
+      </Route>
     </Routes>
   );
 };

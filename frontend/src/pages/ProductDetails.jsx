@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import { toast } from "sonner";
+import API_BASE_URL from "../utils/api";
 
 const ProductDetails = () => {
   const { id } = useParams();
   const [product, setProduct] = useState(null);
   const [selectedImage, setSelectedImage] = useState("");
+  const [selectedSize, setSelectedSize] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -19,7 +21,7 @@ const ProductDetails = () => {
         setLoading(true);
         setError("");
         const response = await fetch(
-          `http://localhost:5000/api/products/${id}`,
+          `${API_BASE_URL}/api/products/${id}`,
         );
         if (!response.ok) {
           throw new Error("Failed to fetch product");
@@ -30,6 +32,7 @@ const ProductDetails = () => {
         const firstImage =
           data?.images?.[0] || data?.imageUrl || data?.image || "";
         setSelectedImage(firstImage);
+        setSelectedSize(data?.sizes?.[0] || "");
       } catch (err) {
         console.error(err);
         setError("Could not load this jersey.");
@@ -44,8 +47,15 @@ const ProductDetails = () => {
   const { addToCart } = useCart();
 
   const handleCart = (product) => {
-    addToCart(product);
-    toast.success("Item Added to Cart");
+    const sizeToUse = selectedSize || product.sizes?.[0] || "";
+    addToCart({ ...product, size: sizeToUse });
+    toast.success(`Item Added to Cart ${sizeToUse ? `(Size: ${sizeToUse})` : ""}`);
+  };
+
+  const handleBuyNow = (product) => {
+    const sizeToUse = selectedSize || product.sizes?.[0] || "";
+    addToCart({ ...product, size: sizeToUse });
+    navigate("/checkout");
   };
 
   return (
@@ -142,40 +152,91 @@ const ProductDetails = () => {
 
                 {product.sizes?.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-                      Sizes Available
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {product.sizes.map((size) => (
-                        <span
-                          key={size}
-                          className=" border border-slate-200 px-5 py-2 text-sm font-semibold text-slate-600"
-                        >
-                          {size}
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+                        Select Size
+                      </p>
+                      {selectedSize && (
+                        <span className="text-xs font-medium text-emerald-600">
+                          Selected: {selectedSize}
                         </span>
-                      ))}
+                      )}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {product.sizes.map((size) => {
+                        const isSelected = selectedSize === size;
+                        return (
+                          <button
+                            key={size}
+                            type="button"
+                            onClick={() => setSelectedSize(size)}
+                            className={`border px-5 py-2 text-sm font-semibold transition cursor-pointer ${
+                              isSelected
+                                ? "border-black bg-black text-white"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-black"
+                            }`}
+                          >
+                            {size}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
-                <div className="flex flex-col flex-wrap gap-3">
-                  <button
-                    type="button"
-                    className="btn-primary btn-primary-md w-full flex justify-center items-center gap-2.5"
-                    onClick={() => handleCart(product)}
-                  >
-                    <LucideShoppingCart size={20} /> <span>Add to Cart</span>
-                  </button>
+                {(() => {
+                  const lastVerified = product.lastVerifiedDate ? new Date(product.lastVerifiedDate) : new Date(product.createdAt || Date.now());
+                  const daysAgo = Math.max(0, Math.floor((Date.now() - lastVerified.getTime()) / (1000 * 60 * 60 * 24)));
+                  const isUnverified = daysAgo > 30;
 
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-primary-md w-full"
-                    >
-                      <span>Buy Now</span>
-                    </button>
-                  </div>
-                </div>
+                  return (
+                    <>
+                      {isUnverified && (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900 shadow-sm">
+                          <p className="text-xs font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
+                            ⚠️ Unverified Stock
+                          </p>
+                          <p className="mt-1 text-xs text-amber-800">
+                            Last checked by admin {daysAgo} days ago. Please enquire via WhatsApp to confirm stock before ordering.
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="flex flex-col flex-wrap gap-3">
+                        {isUnverified ? (
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(`Hi, I would like to enquire if the ${product.name} (Price: ₹${product.price}${selectedSize ? `, Size: ${selectedSize}` : ""}) is still available?`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full rounded-2xl bg-emerald-600 px-5 py-3.5 text-center text-sm font-semibold text-white shadow-lg shadow-emerald-200 transition hover:bg-emerald-700 flex items-center justify-center gap-2"
+                          >
+                            💬 Enquire Availability on WhatsApp
+                          </a>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-primary btn-primary-md w-full flex justify-center items-center gap-2.5"
+                              onClick={() => handleCart(product)}
+                            >
+                              <LucideShoppingCart size={20} /> <span>Add to Cart</span>
+                            </button>
+
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                className="btn-secondary btn-primary-md w-full"
+                                onClick={() => handleBuyNow(product)}
+                              >
+                                <span>Buy Now</span>
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
                 {product.description && (
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-light text-slate-600">
                     {product.description}

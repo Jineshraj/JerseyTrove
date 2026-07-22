@@ -24,12 +24,25 @@ router.post("/", async (req, res) => {
   }
 });
 
-// GET route to fetch all jerseys
+// GET route to fetch all jerseys (hides items > 60 days old from public storefront)
 router.get("/", async (req, res) => {
   try {
-    const allJerseys = await Product.find({}); // // The empty object {} tells Mongoose to find ALL documents in the collection
+    const { includeArchived } = req.query;
 
-    //Send a success message and data back
+    let query = {};
+    if (includeArchived !== "true") {
+      // Hide products where lastVerifiedDate is older than 60 days (Phase 3: Archived)
+      const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+      query = {
+        $or: [
+          { lastVerifiedDate: { $gte: sixtyDaysAgo } },
+          { lastVerifiedDate: { $exists: false } },
+        ],
+      };
+    }
+
+    const allJerseys = await Product.find(query);
+
     res.status(200).json({
       success: true,
       data: allJerseys,

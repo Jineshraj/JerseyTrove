@@ -2,94 +2,52 @@ import mongoose from "mongoose";
 
 const orderSchema = new mongoose.Schema(
   {
-    // 1. The User Link (Optional for Guest Checkout!)
+    orderId: {
+      type: String,
+      required: true,
+      unique: true,
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
-      required: false, // False means guests can buy without an account!
-      ref: "User", // Tells Mongoose this ID belongs to the User collection
+      required: false,
+      ref: "User",
     },
-
-    // 2. The Required Contact Info (For both Guests and Users)
-    email: {
-      type: String,
-      required: true,
+    customer: {
+      fullName: { type: String, required: true },
+      email: { type: String, required: true },
+      primaryPhone: { type: String, required: true },
+      altPhone: { type: String, default: "" },
+      flatBuilding: { type: String, required: true },
+      streetColony: { type: String, required: true },
+      cityTown: { type: String, required: true },
+      pincode: { type: String, required: true },
+      state: { type: String, required: true },
     },
-    customerName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    mobileNumber: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    shippingAddress: {
-      type: String, // You can make this a more complex object later, keeping it simple for now
-      required: true,
-    },
-
-    // 3. The Cart Items (An array of objects)
-    orderItems: [
+    items: [
       {
+        id: { type: String, required: true },
         name: { type: String, required: true },
-        qty: { type: Number, required: true },
         price: { type: Number, required: true },
-        // This links this specific cart item back to the original jersey in the database
-        product: {
-          type: mongoose.Schema.Types.ObjectId,
-          required: true,
-          ref: "Product",
-        },
+        qty: { type: Number, required: true, default: 1 },
+        size: { type: String, required: true, default: "M" },
+        image: { type: String, default: "" },
       },
     ],
-
-    // 4. Payment Details
-    totalPrice: {
-      type: Number,
-      required: true,
-    },
+    subtotal: { type: Number, required: true },
+    shippingFee: { type: Number, required: true, default: 50 },
+    totalAmount: { type: Number, required: true },
+    paymentMethod: { type: String, default: "UPI" },
+    upiVpa: { type: String, default: "" },
     paymentStatus: {
       type: String,
-      enum: ["PENDING", "PAID", "FAILED"],
-      default: "PENDING",
+      enum: ["PENDING_VERIFICATION", "CONFIRMED", "REJECTED", "SHIPPED", "DELIVERED"],
+      default: "PENDING_VERIFICATION",
     },
-    paymentRef: {
+    verifiedBy: {
       type: String,
-      default: "",
-      trim: true,
+      default: "", // "WEB_ADMIN" or "TELEGRAM_BOT"
     },
-    isPaid: {
-      type: Boolean,
-      default: false, // Flips to true once Razorpay confirms the transaction
-    },
-    orderStatus: {
-      type: String,
-      enum: ["PLACED", "CONFIRMED", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"],
-      default: "PLACED",
-    },
-    courierName: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-    trackingId: {
-      type: String,
-      default: "",
-      trim: true,
-    },
-    isDelivered: {
-      type: Boolean,
-      default: false,
-    },
-    deliveredAt: {
-      type: Date,
-    },
-    notes: {
-      type: String,
-      default: "",
-      trim: true,
-    },
+    notes: { type: String, default: "" },
   },
   {
     timestamps: true,

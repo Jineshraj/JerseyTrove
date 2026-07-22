@@ -53,14 +53,14 @@ function CartItem({ item, onQty, onRemove }) {
           </div>
 
           <p className="whitespace-nowrap text-lg font-bold text-slate-900">
-            Rs {lineTotal.toLocaleString("en-IN")}
+            ₹{lineTotal.toLocaleString("en-IN")}
           </p>
         </div>
 
         <div className="flex items-center justify-between border-t border-slate-200 pt-4">
           <div className="flex items-center gap-3">
             <button
-              onClick={() => onQty(item._id || item.id, -1)}
+              onClick={() => onQty(item.cartKey || item._id || item.id, -1)}
               className="h-8 w-8 rounded-full border border-slate-300 text-sm font-semibold text-slate-700 transition hover:border-slate-900 hover:text-slate-900"
             >
               -
@@ -69,7 +69,7 @@ function CartItem({ item, onQty, onRemove }) {
               {String(item.qty || 1).padStart(2, "0")}
             </span>
             <button
-              onClick={() => onQty(item._id || item.id, 1)}
+              onClick={() => onQty(item.cartKey || item._id || item.id, 1)}
               className="h-8 w-8 rounded-full border border-slate-300 text-sm font-semibold text-slate-700 transition hover:border-slate-900 hover:text-slate-900"
             >
               +
@@ -77,7 +77,7 @@ function CartItem({ item, onQty, onRemove }) {
           </div>
 
           <button
-            onClick={() => onRemove(item._id || item.id)}
+            onClick={() => onRemove(item.cartKey || item._id || item.id)}
             className="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-400 transition hover:text-slate-700"
           >
             Remove
@@ -127,7 +127,7 @@ export default function CartPage() {
       return;
     }
 
-    const item = cartItems.find((cartItem) => (cartItem._id || cartItem.id) === itemId);
+    const item = cartItems.find((cartItem) => (cartItem.cartKey || cartItem._id || cartItem.id) === itemId);
     const currentQty = item?.qty || 1;
     if (currentQty <= 1) {
       openRemoveConfirm(itemId);
@@ -205,13 +205,13 @@ export default function CartPage() {
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                   <span>Subtotal</span>
                   <span className="text-sm font-bold text-slate-900">
-                    Rs {subtotal.toLocaleString("en-IN")}
+                    ₹{subtotal.toLocaleString("en-IN")}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                   <span>Shipping</span>
                   <span className="text-xs font-semibold text-slate-700">
-                    {shipping === 0 ? "Complimentary" : `Rs ${shipping}`}
+                    {shipping === 0 ? "Complimentary" : `₹${shipping}`}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
@@ -223,7 +223,7 @@ export default function CartPage() {
                 <div className="flex items-center justify-between border-t border-slate-200 pt-5 text-sm font-semibold uppercase tracking-[0.15em] text-slate-900">
                   <span>Total</span>
                   <span className="text-lg font-bold">
-                    Rs {total.toLocaleString("en-IN")}
+                    ₹{total.toLocaleString("en-IN")}
                   </span>
                 </div>
               </div>
@@ -262,9 +262,9 @@ export default function CartPage() {
               <button
                 type="button"
                 onClick={handleProceedToCheckout}
-                className="btn-primary btn-primary-md mt-6 w-full"
+                className="mt-6 w-full rounded-none bg-black py-4 px-8 text-xs font-bold uppercase tracking-[0.2em] text-white hover:bg-slate-800 transition"
               >
-                <span>Proceed to Checkout</span>
+                Proceed to Checkout
               </button>
 
               {shipping > 0 && (

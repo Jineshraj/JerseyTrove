@@ -7,27 +7,30 @@ export const CartProvider = ({ children }) => {
   const [cartItems, setCartItems] = useState([]);
 
   const addToCart = (product) => {
+    const size = product.size || product.selectedSize || "";
+    const incomingId = product._id || product.id;
+    const cartKey = `${incomingId}_${size}`;
+
     setCartItems((prev) => {
-      const incomingId = product._id || product.id;
-      const existing = prev.find(
-        (item) => (item._id || item.id) === incomingId,
+      const existingIndex = prev.findIndex(
+        (item) => (item.cartKey || (item._id || item.id)) === cartKey,
       );
-      if (existing) {
-        return prev.map((item) =>
-          (item._id || item.id) === incomingId
+      if (existingIndex > -1) {
+        return prev.map((item, idx) =>
+          idx === existingIndex
             ? { ...item, qty: (item.qty || 1) + 1 }
             : item,
         );
       }
-      return [...prev, { ...product, qty: product.qty || 1 }];
+      return [...prev, { ...product, cartKey, size, qty: product.qty || 1 }];
     });
   };
 
-  const updateQty = (id, delta) => {
+  const updateQty = (keyOrId, delta) => {
     setCartItems((prev) =>
       prev
         .map((item) =>
-          (item._id || item.id) === id
+          (item.cartKey || item._id || item.id) === keyOrId
             ? { ...item, qty: Math.max(0, (item.qty || 1) + delta) }
             : item,
         )
@@ -35,9 +38,9 @@ export const CartProvider = ({ children }) => {
     );
   };
 
-  const removeItem = (id) => {
+  const removeItem = (keyOrId) => {
     setCartItems((prev) =>
-      prev.filter((item) => (item._id || item.id) !== id),
+      prev.filter((item) => (item.cartKey || item._id || item.id) !== keyOrId),
     );
   };
 
