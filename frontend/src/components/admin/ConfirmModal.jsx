@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 // Props:
 // - open: state from parent
 // - title/message/confirmLabel: text from parent
@@ -12,6 +14,16 @@ const ConfirmModal = ({
   onConfirm,
   confirmClassName,
 }) => {
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && open) {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onCancel]);
+
   return (
     <div
       className={`fixed inset-0 z-50 ${open ? "flex" : "hidden"} items-center justify-center bg-slate-900/40 px-4 py-8`}

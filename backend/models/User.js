@@ -1,23 +1,38 @@
 import mongoose from "mongoose";
 
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: true,
+      required: [true, "Name is required"],
+      trim: true,
     },
     email: {
       type: String,
-      required: true,
-      unique: true, // It forces every email to be one-of-a-kind.
+      required: [true, "Email is required"],
+      unique: true,
+      trim: true,
+      lowercase: true,
+      match: [emailRegex, "Please enter a valid email address"],
     },
     password: {
       type: String,
-      required: true, // This will store the hashed password, not the plain text one.
+      required: [true, "Password is required"],
+      minlength: [6, "Password must be at least 6 characters long"],
     },
     isAdmin: {
       type: Boolean,
-      default: false, // Everyone is a normal customer by default.
+      default: false,
+    },
+    resetPasswordToken: {
+      type: String,
+      default: null,
+    },
+    resetPasswordExpires: {
+      type: Date,
+      default: null,
     },
   },
   {

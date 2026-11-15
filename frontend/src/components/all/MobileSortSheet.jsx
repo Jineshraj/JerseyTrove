@@ -1,6 +1,7 @@
 import React from "react";
 
 const SORT_OPTIONS = [
+  { value: "newest", label: "Newest First" },
   { value: "price-low", label: "Price: Low to High" },
   { value: "price-high", label: "Price: High to Low" },
 ];

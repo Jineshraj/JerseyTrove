@@ -77,7 +77,9 @@ const useProductFilters = () => {
       result = result.filter((item) =>
         Array.isArray(item.categories)
           ? item.categories.some((c) => String(c).toLowerCase() === category.toLowerCase())
-          : String(item.category).toLowerCase() === category.toLowerCase(),
+          : item.category
+            ? String(item.category).toLowerCase() === category.toLowerCase()
+            : false,
       );
     }
 

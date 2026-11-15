@@ -5,8 +5,14 @@
  * @returns {Promise<string>} Secure URL of uploaded image
  */
 export const uploadBufferToCloudinary = async (buffer, filename = "jersey.jpg") => {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME || "dt853ebq9";
-  const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || "blcexgrj";
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET;
+
+  if (!cloudName || !uploadPreset) {
+    throw new Error(
+      "Cloudinary credentials (CLOUDINARY_CLOUD_NAME and CLOUDINARY_UPLOAD_PRESET) are not configured."
+    );
+  }
 
   const base64Image = `data:image/jpeg;base64,${buffer.toString("base64")}`;
 

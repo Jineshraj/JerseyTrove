@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Check, X, Clock, Package, RefreshCw, Volume2 } from "lucide-react";
 import { toast } from "sonner";
-import API_BASE_URL from "../../utils/api";
+import API_BASE_URL, { apiFetch } from "../../utils/api";
 
 const AdminOrdersSection = () => {
   const [orders, setOrders] = useState([]);
@@ -11,7 +11,7 @@ const AdminOrdersSection = () => {
   const fetchOrders = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/orders`);
+      const res = await apiFetch(`/api/orders`);
       if (res.ok) {
         const payload = await res.json();
         const items = payload.data || payload.orders || payload;
@@ -47,18 +47,17 @@ const AdminOrdersSection = () => {
     }
   };
 
-  // Initial load + periodic polling every 6 seconds for live orders
+  // Initial load + periodic polling every 15 seconds for live orders
   useEffect(() => {
     fetchOrders(false);
-    const interval = setInterval(() => fetchOrders(true), 6000);
+    const interval = setInterval(() => fetchOrders(true), 15000);
     return () => clearInterval(interval);
   }, []);
 
   const handleUpdateStatus = async (orderId, newStatus) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
+      const res = await apiFetch(`/api/orders/${orderId}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: newStatus, verifiedBy: "WEB_ADMIN" }),
       });
 
@@ -190,6 +189,11 @@ const AdminOrdersSection = () => {
                     <p className="text-lg font-black text-slate-900">
                       ₹{order.totalAmount}
                     </p>
+                    {order.upiUtr && (
+                      <span className="inline-block mt-1 rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-mono font-bold text-indigo-900">
+                        UTR: {order.upiUtr}
+                      </span>
+                    )}
                     {order.verifiedBy && (
                       <p className="text-[10px] text-slate-400 mt-0.5">
                         Verified via {order.verifiedBy}

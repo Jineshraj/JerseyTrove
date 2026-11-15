@@ -30,8 +30,13 @@ const Home = () => {
         const products = Array.isArray(items) ? items : [];
 
         if (products.length > 0) {
-          setHeroJerseys(products.slice(0, 5));
-          setLatestJerseys(products.slice(0, 10));
+          const sortedNewest = [...products].sort(
+            (a, b) =>
+              new Date(b.createdAt || b.lastVerifiedDate || 0) -
+              new Date(a.createdAt || a.lastVerifiedDate || 0),
+          );
+          setHeroJerseys(sortedNewest.slice(0, 5));
+          setLatestJerseys(sortedNewest.slice(0, 10));
         }
 
         const retroItems = products.filter((product) =>
@@ -130,7 +135,7 @@ const Home = () => {
                     />
                     {/* Subtle Top Counter */}
                     <div className="absolute top-3 right-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-mono tracking-widest text-white/80 backdrop-blur">
-                      0{activeHeroIdx + 1} / 0{heroJerseys.length}
+                      {String(activeHeroIdx + 1).padStart(2, "0")} / {String(heroJerseys.length).padStart(2, "0")}
                     </div>
                   </div>
                   <div className="mt-4 flex items-center justify-between text-xs uppercase tracking-[0.2em] text-white font-semibold">

@@ -1,6 +1,10 @@
 import jwt from "jsonwebtoken";
+import User from "../models/User.js";
 
-const protect = (req, res, next) => {
+/**
+ * Middleware to verify JWT authentication token
+ */
+export const protect = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization || "";
     const token = authHeader.startsWith("Bearer ")
@@ -14,15 +18,70 @@ const protect = (req, res, next) => {
       });
     }
 
+    if (!process.env.JWT_SECRET) {
+      console.error("FATAL: JWT_SECRET environment variable is not configured.");
+      return res.status(500).json({
+        success: false,
+        message: "Server authentication configuration error",
+      });
+    }
+
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.userId = decoded.userId;
+    const user = await User.findById(decoded.userId).select("-password");
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: "User not found or account removed",
+      });
+    }
+
+    req.userId = user._id;
+    req.user = user;
     next();
   } catch (error) {
     return res.status(401).json({
       success: false,
-      message: "Not authorized, token invalid",
+      message: "Not authorized, token invalid or expired",
     });
   }
+};
+
+/**
+ * Middleware to ensure authenticated user has admin privileges
+ */
+export const adminOnly = (req, res, next) => {
+  if (req.user && req.user.isAdmin) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: "Access denied. Admin privileges required.",
+  });
+};
+
+/**
+ * Optional authentication: attaches user if token is provided, otherwise continues as guest
+ */
+export const optionalAuth = async (req, res, next) => {
+  try {
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ")
+      ? authHeader.split(" ")[1]
+      : null;
+
+    if (token && process.env.JWT_SECRET) {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const user = await User.findById(decoded.userId).select("-password");
+      if (user) {
+        req.userId = user._id;
+        req.user = user;
+      }
+    }
+  } catch {
+    // Continue without user
+  }
+  next();
 };
 
 export default protect;

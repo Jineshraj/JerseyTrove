@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 // Props:
 // - isOpen: state from parent
 // - onClose/onSave: handlers from parent
@@ -17,6 +19,15 @@ const JerseyFormModal = ({
   setExtraImage,
   isSaving,
 }) => {
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
   return (
     <div
       className={`fixed inset-0 z-50 ${isOpen ? "flex" : "hidden"} items-center justify-center bg-slate-900/40 px-3 py-6 sm:px-4 sm:py-10`}

@@ -10,7 +10,7 @@ import {
   uploadToCloudinary,
   uploadMultipleToCloudinary,
 } from "../utils/cloudinary.js";
-import API_BASE_URL from "../utils/api.js";
+import API_BASE_URL, { apiFetch } from "../utils/api.js";
 
 // Shape of the jersey form (used for reset + default values)
 const initialForm = {
@@ -200,6 +200,16 @@ const Admin = () => {
 
   // Save action (POST for new, PUT for edit)
   const handleSave = async () => {
+    if (!formData.name?.trim()) {
+      toast.error("Jersey name is required");
+      return;
+    }
+    const numericPrice = Number(formData.price);
+    if (isNaN(numericPrice) || numericPrice <= 0) {
+      toast.error("Please enter a valid positive price");
+      return;
+    }
+
     try {
       setIsSaving(true);
       let imageUrls = formData.images || [];
@@ -216,24 +226,34 @@ const Admin = () => {
         imageUrls = [imageUrls[0], ...extraUrls];
       }
 
+      // Build explicit payload with only allowed fields (M16)
       const finalData = {
-        ...formData,
+        name: formData.name.trim(),
+        team: formData.team?.trim() || "Football Club",
+        price: numericPrice,
+        sizes: Array.isArray(formData.sizes) && formData.sizes.length > 0 ? formData.sizes : ["S", "M", "L", "XL"],
+        quality: formData.quality || "Sublimation",
+        collarType: formData.collarType || "Round Neck",
+        fitType: formData.fitType || "Normal",
+        categories: Array.isArray(formData.categories) && formData.categories.length > 0 ? formData.categories : ["Club"],
         images: imageUrls,
+        lastVerifiedDate: formData.lastVerifiedDate || new Date().toISOString(),
+        description: formData.description?.trim() || "Authentic football jersey kit.",
       };
 
       const method = editingId ? "PUT" : "POST";
-      const url = editingId
-        ? `${API_BASE_URL}/api/products/${editingId}`
-        : `${API_BASE_URL}/api/products`;
+      const endpoint = editingId
+        ? `/api/products/${editingId}`
+        : `/api/products`;
 
-      const response = await fetch(url, {
+      const response = await apiFetch(endpoint, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(finalData),
       });
 
       if (!response.ok) {
-        toast.error("Couldnt save at the moment");
+        const errorResult = await response.json().catch(() => ({}));
+        toast.error(errorResult.message || "Couldn't save at the moment");
         throw new Error("Failed to save");
       }
 
@@ -271,10 +291,9 @@ const Admin = () => {
   const handleDeleteConfirmed = async () => {
     if (!deleteTarget?._id) return;
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/products/${deleteTarget._id}`,
-        { method: "DELETE" },
-      );
+      const response = await apiFetch(`/api/products/${deleteTarget._id}`, {
+        method: "DELETE",
+      });
       if (!response.ok) {
         toast.error("Couldnt delete at the moment");
         throw new Error("Failed to delete");
@@ -303,14 +322,10 @@ const Admin = () => {
   const handleVerifyConfirmed = async () => {
     if (!verifyTarget?._id) return;
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/products/${verifyTarget._id}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ lastVerifiedDate: new Date().toISOString() }),
-        },
-      );
+      const response = await apiFetch(`/api/products/${verifyTarget._id}`, {
+        method: "PUT",
+        body: JSON.stringify({ lastVerifiedDate: new Date().toISOString() }),
+      });
       if (!response.ok) {
         toast.error("Couldnt verify at the moment");
         throw new Error("Failed to verify");

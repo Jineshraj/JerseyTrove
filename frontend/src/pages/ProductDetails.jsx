@@ -188,6 +188,7 @@ const ProductDetails = () => {
                   const lastVerified = product.lastVerifiedDate ? new Date(product.lastVerifiedDate) : new Date(product.createdAt || Date.now());
                   const daysAgo = Math.max(0, Math.floor((Date.now() - lastVerified.getTime()) / (1000 * 60 * 60 * 24)));
                   const isUnverified = daysAgo > 30;
+                  const storeWhatsApp = import.meta.env.VITE_STORE_WHATSAPP || "";
 
                   return (
                     <>
@@ -205,7 +206,7 @@ const ProductDetails = () => {
                       <div className="flex flex-col flex-wrap gap-3">
                         {isUnverified ? (
                           <a
-                            href={`https://wa.me/?text=${encodeURIComponent(`Hi, I would like to enquire if the ${product.name} (Price: ₹${product.price}${selectedSize ? `, Size: ${selectedSize}` : ""}) is still available?`)}`}
+                            href={`https://wa.me/${storeWhatsApp}?text=${encodeURIComponent(`Hi, I would like to enquire if the ${product.name} (Price: ₹${product.price}${selectedSize ? `, Size: ${selectedSize}` : ""}) is still available?`)}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="w-full rounded-2xl bg-emerald-600 px-5 py-3.5 text-center text-sm font-semibold text-white shadow-lg shadow-emerald-200 transition hover:bg-emerald-700 flex items-center justify-center gap-2"

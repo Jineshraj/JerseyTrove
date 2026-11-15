@@ -128,23 +128,29 @@ Create a `.env` file inside the `backend/` directory:
 
 ```env
 # Database Connection
-MONGO_URI=mongodb+srv://<USER>:<PASSWORD>@jerseytrovedb.q3lv6qz.mongodb.net/?appName=JerseyTroveDB
+MONGO_URI=mongodb+srv://<USER>:<PASSWORD>@<CLUSTER>.mongodb.net/?appName=JerseyTroveDB
 PORT=5000
 
 # Auth Security
 JWT_SECRET=your_custom_jwt_secret_key_here
-ADMIN_EMAILS=jineshr101@gmail.com,admin@jerseytrove.com
+ADMIN_EMAILS=admin@example.com
+
+# Admin UPI Payment Configuration (Comma-separated)
+ADMIN_UPI_IDS=your_upi_id@okaxis
 
 # Cloudinary Media Storage
-CLOUDINARY_CLOUD_NAME=dt853ebq9
-CLOUDINARY_UPLOAD_PRESET=blcexgrj
+CLOUDINARY_CLOUD_NAME=your_cloud_name
+CLOUDINARY_UPLOAD_PRESET=your_upload_preset
 
 # Telegram Bot & Order Notifications
-TELEGRAM_BOT_TOKEN=8897472281:AAH3BzVTSCJEDmErEaOPEufrSwapP-e05IE
-TELEGRAM_ADMIN_CHAT_ID=937455987,1805608893
+TELEGRAM_BOT_TOKEN=your_telegram_bot_token
+TELEGRAM_ADMIN_CHAT_ID=your_telegram_chat_id
 
 # Google Gemini AI Key
 GEMINI_API_KEY=your_gemini_api_key_here
+
+# CORS Origin
+CORS_ORIGIN=http://localhost:5173
 ```
 
 ---

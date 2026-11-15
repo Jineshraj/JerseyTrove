@@ -1,37 +1,73 @@
 import express from "express";
+import mongoose from "mongoose";
 import Product from "../models/Products.js";
+import { protect, adminOnly } from "../middleware/protect.js";
 
 const router = express.Router();
 
-// POST route for adding new Jerseys
-router.post("/", async (req, res) => {
-  try {
-    const productData = req.body; //1. get the JSON data from the request (optional)
-    const newJersey = new Product(productData); //2. create new Jersey data with the DB blueprint
-    const savedJersey = await newJersey.save(); //3. save to MongoDB
+const ALLOWED_PRODUCT_FIELDS = [
+  "name",
+  "team",
+  "price",
+  "quality",
+  "fitType",
+  "collarType",
+  "categories",
+  "sizes",
+  "images",
+  "description",
+  "lastVerifiedDate",
+];
 
-    // 3. Send a success message back
+// Helper to filter allowed fields from req.body (prevents mass-assignment)
+const sanitizeProductInput = (body = {}) => {
+  const sanitized = {};
+  for (const field of ALLOWED_PRODUCT_FIELDS) {
+    if (body[field] !== undefined) {
+      sanitized[field] = body[field];
+    }
+  }
+  return sanitized;
+};
+
+// POST route for adding new Jerseys (Admin only)
+router.post("/", protect, adminOnly, async (req, res) => {
+  try {
+    const productData = sanitizeProductInput(req.body);
+
+    if (!productData.name || !productData.price) {
+      return res.status(400).json({
+        success: false,
+        message: "Product name and price are required",
+      });
+    }
+
+    const newJersey = new Product(productData);
+    const savedJersey = await newJersey.save();
+
     res.status(201).json({
-      message: "Jersey added successfully !",
+      success: true,
+      message: "Jersey added successfully!",
       product: savedJersey,
     });
   } catch (error) {
-    console.log(`DATABASE ERROR : ${error.message}`);
-    res.status(500).json({
-      error: "Failed to add jersey",
-      details: error.message,
+    console.error("Failed to add jersey:", error.message);
+    res.status(400).json({
+      success: false,
+      message: "Failed to add jersey. Please check input values.",
+      details: error.name === "ValidationError" ? error.message : undefined,
     });
   }
 });
 
-// GET route to fetch all jerseys (hides items > 60 days old from public storefront)
+// GET route to fetch all jerseys (hides items > 60 days old from public storefront unless includeArchived=true)
 router.get("/", async (req, res) => {
   try {
-    const { includeArchived } = req.query;
+    const { includeArchived, page, limit, search, category, team } = req.query;
 
     let query = {};
     if (includeArchived !== "true") {
-      // Hide products where lastVerifiedDate is older than 60 days (Phase 3: Archived)
+      // Hide products where lastVerifiedDate is older than 60 days
       const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
       query = {
         $or: [
@@ -41,101 +77,168 @@ router.get("/", async (req, res) => {
       };
     }
 
-    const allJerseys = await Product.find(query);
+    if (search) {
+      const searchRegex = new RegExp(search.trim(), "i");
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [
+          { name: searchRegex },
+          { team: searchRegex },
+          { categories: searchRegex },
+        ],
+      });
+    }
 
+    if (category) {
+      query.categories = new RegExp(`^${category.trim()}$`, "i");
+    }
+
+    if (team) {
+      query.team = new RegExp(team.trim(), "i");
+    }
+
+    const pageNum = parseInt(page, 10) > 0 ? parseInt(page, 10) : 1;
+    const limitNum = parseInt(limit, 10) > 0 ? Math.min(parseInt(limit, 10), 100) : 0; // 0 = all
+
+    let queryBuilder = Product.find(query).sort({ createdAt: -1 });
+
+    if (limitNum > 0) {
+      const totalCount = await Product.countDocuments(query);
+      const jerseys = await queryBuilder.skip((pageNum - 1) * limitNum).limit(limitNum);
+      return res.status(200).json({
+        success: true,
+        data: jerseys,
+        products: jerseys,
+        total: totalCount,
+        page: pageNum,
+        totalPages: Math.ceil(totalCount / limitNum),
+      });
+    }
+
+    const allJerseys = await queryBuilder;
     res.status(200).json({
       success: true,
       data: allJerseys,
+      products: allJerseys,
+      count: allJerseys.length,
     });
   } catch (error) {
-    console.log(`DATABASE ERROR : ${error.message}`);
+    console.error("Failed to fetch jerseys:", error.message);
     res.status(500).json({
-      error: "Failed to fetch jersey",
-      details: error.message,
+      success: false,
+      message: "Failed to fetch jerseys",
     });
   }
 });
 
-// GET route to fetch a single jersey by id
+// GET specific jersey by ID
 router.get("/:id", async (req, res) => {
   const { id } = req.params;
 
-  try {
-    const jersey = await Product.findById(id);
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid product ID format",
+    });
+  }
 
-    if (!jersey) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Jersey not found" });
+  try {
+    const singleJersey = await Product.findById(id);
+
+    if (!singleJersey) {
+      return res.status(404).json({
+        success: false,
+        message: "Jersey not found",
+      });
     }
 
-    return res.status(200).json({
+    res.status(200).json({
       success: true,
-      data: jersey,
+      data: singleJersey,
+      product: singleJersey,
     });
   } catch (error) {
-    console.log(`DATABASE ERROR : ${error.message}`);
-    return res.status(500).json({
-      error: "Failed to fetch jersey",
-      details: error.message,
+    console.error("Failed to fetch jersey:", error.message);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch jersey",
     });
   }
 });
 
-// UPDATE route to edit a specific jersey
-router.put("/:id", async (req, res) => {
-  const { id } = req.params; // This grabs the unique ID from the end of the URL
-  const jerseyUpdate = req.body; // This grabs the new JSON data we want to apply
+// UPDATE route to edit a specific jersey (Admin only)
+router.put("/:id", protect, adminOnly, async (req, res) => {
+  const { id } = req.params;
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid product ID format",
+    });
+  }
+
+  const sanitizedUpdate = sanitizeProductInput(req.body);
 
   try {
-    // findByIdAndUpdate needs 3 things: the ID, the new data, and an options object
-    // { returnDocument: 'after' } forces MongoDB to hand us back the fresh, updated jersey instead of the old one
-
-    const updatedJersey = await Product.findByIdAndUpdate(id, jerseyUpdate, {
+    const updatedJersey = await Product.findByIdAndUpdate(id, sanitizedUpdate, {
       returnDocument: "after",
+      runValidators: true,
     });
 
-    //GUARD CLAUSE If someone types in a random ID that doesn't exist in our database
     if (!updatedJersey) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Jersey not found" });
+      return res.status(404).json({
+        success: false,
+        message: "Jersey not found",
+      });
     }
 
     res.status(200).json({
       success: true,
       message: "Jersey updated successfully",
       data: updatedJersey,
+      product: updatedJersey,
     });
   } catch (error) {
-    console.log(`DATABASE ERROR : ${error.message}`);
-    res.status(500).json({
-      error: "Failed to update jersey",
-      details: error.message,
+    console.error("Failed to update jersey:", error.message);
+    res.status(400).json({
+      success: false,
+      message: "Failed to update jersey",
+      details: error.name === "ValidationError" ? error.message : undefined,
     });
   }
 });
 
-//DELETE route to delete any specific jersey
-router.delete("/:id", async (req, res) => {
+// DELETE route to remove a jersey (Admin only)
+router.delete("/:id", protect, adminOnly, async (req, res) => {
   const { id } = req.params;
 
-  try {
-    const deleteJersey = await Product.findByIdAndDelete(id);
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid product ID format",
+    });
+  }
 
-    //GUARD CLAUSE : check if provided id matches
-    if (!deleteJersey) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Jersey not found" });
+  try {
+    const deletedJersey = await Product.findByIdAndDelete(id);
+
+    if (!deletedJersey) {
+      return res.status(404).json({
+        success: false,
+        message: "Jersey not found",
+      });
     }
+
     return res.status(200).json({
       success: true,
       message: "Jersey deleted successfully!",
     });
   } catch (error) {
-    console.log(`DATABASE ERROR: ${error.message}`);
-    return res.status(500).json({ success: false, message: "Sever error" });
+    console.error("Failed to delete jersey:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while deleting jersey",
+    });
   }
 });
 

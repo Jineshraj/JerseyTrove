@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import InputField from "../components/common/InputField";
 import { useCart } from "../context/CartContext";
 import UpiPaymentModal from "../components/checkout/UpiPaymentModal";
-import API_BASE_URL from "../utils/api";
+import API_BASE_URL, { apiFetch } from "../utils/api";
 
 const INDIAN_STATES = [
   "Andaman and Nicobar Islands",
@@ -70,7 +70,7 @@ export const calculateShippingFee = (stateName) => {
 };
 
 const Checkout = () => {
-  const { cartItems } = useCart();
+  const { cartItems, clearCart } = useCart();
   const [promoOpen, setPromoOpen] = useState(false);
   const [promoCode, setPromoCode] = useState("");
   const [isLoadingPincode, setIsLoadingPincode] = useState(false);
@@ -137,7 +137,7 @@ const Checkout = () => {
         setCheckoutForm((prev) => ({
           ...prev,
           state: matchedState,
-          city: prev.city || detectedDistrict || "",
+          city: detectedDistrict || prev.city || "",
         }));
         setPincodeStatus(`Detected: ${detectedDistrict}, ${detectedState} (Shipping: ₹${calculateShippingFee(matchedState)})`);
         toast.success(`Location detected: ${detectedState} (Shipping: ₹${calculateShippingFee(matchedState)})`);
@@ -202,15 +202,19 @@ const Checkout = () => {
       return;
     }
 
+    // Generate unique Order ID for matching UPI transaction note with DB
+    const clientOrderId = `JT-${Math.random().toString(36).substring(2, 6).toUpperCase()}${Date.now().toString(36).substring(4).toUpperCase()}`;
+
     const orderPayload = {
+      orderId: clientOrderId,
       customer: {
-        fullName: checkoutForm.fullName.trim(),
+        fullName: checkoutForm.customerName.trim(),
         email: checkoutForm.email.trim(),
-        primaryPhone: checkoutForm.primaryPhone.trim(),
-        altPhone: checkoutForm.altPhone.trim(),
-        flatBuilding: checkoutForm.flatBuilding.trim(),
-        streetColony: checkoutForm.streetColony.trim(),
-        cityTown: checkoutForm.cityTown.trim(),
+        primaryPhone: checkoutForm.mobileNumber.trim(),
+        altPhone: (checkoutForm.altMobileNumber || "").trim(),
+        flatBuilding: (checkoutForm.flatNo || "").trim() || "N/A",
+        streetColony: checkoutForm.streetAddress.trim(),
+        cityTown: checkoutForm.city.trim(),
         pincode: checkoutForm.pincode.trim(),
         state: checkoutForm.state,
       },
@@ -234,9 +238,8 @@ const Checkout = () => {
 
   const handleOrderSubmitted = async (orderPayload) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/orders`, {
+      const response = await apiFetch(`/api/orders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(orderPayload),
       });
 
@@ -533,7 +536,17 @@ const Checkout = () => {
                     placeholder="ENTER CODE"
                     className="flex-1 bg-transparent text-xs font-semibold uppercase tracking-[0.15em] text-slate-900 outline-none placeholder:text-slate-300"
                   />
-                  <button className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!promoCode.trim()) {
+                        toast.error("Please enter a promo code");
+                      } else {
+                        toast.info(`Promo code '${promoCode}' is currently invalid or expired.`);
+                      }
+                    }}
+                    className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600 hover:text-black transition"
+                  >
                     Apply
                   </button>
                 </div>

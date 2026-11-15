@@ -101,9 +101,8 @@ export default function CartPage() {
     0,
   );
   const itemCount = cartItems.reduce((acc, i) => acc + (i.qty || 1), 0);
-  const shipping = subtotal > 8000 ? 0 : 299;
-  const total = subtotal + shipping;
-  const freeShipGap = 8000 - subtotal;
+  const estimatedShipping = subtotal > 0 ? 50 : 0;
+  const total = subtotal + estimatedShipping;
 
   const openRemoveConfirm = (itemId) => {
     setPendingRemoveId(itemId);
@@ -176,7 +175,7 @@ export default function CartPage() {
               <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white">
                 {cartItems.map((item) => (
                   <CartItem
-                    key={item._id || item.id}
+                    key={item.cartKey || `${item._id || item.id}_${item.size || "M"}`}
                     item={item}
                     onQty={handleQtyChange}
                     onRemove={openRemoveConfirm}
@@ -211,7 +210,7 @@ export default function CartPage() {
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                   <span>Shipping</span>
                   <span className="text-xs font-semibold text-slate-700">
-                    {shipping === 0 ? "Complimentary" : `₹${shipping}`}
+                    From ₹50 (by state at checkout)
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
@@ -252,7 +251,17 @@ export default function CartPage() {
                       placeholder="ENTER CODE"
                       className="flex-1 bg-transparent text-xs font-semibold uppercase tracking-[0.15em] text-slate-900 outline-none placeholder:text-slate-300"
                     />
-                    <button className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!promoCode.trim()) {
+                          toast.error("Please enter a promo code");
+                        } else {
+                          toast.info(`Promo code '${promoCode}' is currently invalid or expired.`);
+                        }
+                      }}
+                      className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600 hover:text-black transition"
+                    >
                       Apply
                     </button>
                   </div>

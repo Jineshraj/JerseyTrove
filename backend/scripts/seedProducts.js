@@ -134,8 +134,16 @@ const run = async () => {
     }
 
     await mongoose.connect(process.env.MONGO_URI);
-    const inserted = await Product.insertMany(sampleProducts);
-    console.log(`Seeded ${inserted.length} products.`);
+    let count = 0;
+    for (const prod of sampleProducts) {
+      await Product.findOneAndUpdate({ name: prod.name }, prod, {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true,
+      });
+      count++;
+    }
+    console.log(`Seeded / updated ${count} products.`);
   } catch (error) {
     console.error("Seed failed:", error.message);
     process.exitCode = 1;

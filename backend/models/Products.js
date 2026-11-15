@@ -16,15 +16,18 @@ const productSchema = new mongoose.Schema(
     },
     quality: {
       type: String,
-      required: true,
+      enum: ["Sublimation", "Embroidery", "Other"],
+      default: "Sublimation",
     },
     fitType: {
       type: String,
-      required: true,
+      enum: ["Normal", "Oversize", "Full Sleeve", "Other"],
+      default: "Normal",
     },
     collarType: {
       type: String,
-      required: true,
+      enum: ["Collar", "Round Neck"],
+      default: "Round Neck",
     },
     categories: {
       type: [String],
@@ -40,7 +43,7 @@ const productSchema = new mongoose.Schema(
     },
     lastVerifiedDate: {
       type: Date,
-      default: Date.now, // The second you save a jersey, the 30-day timer starts!
+      default: Date.now, // Verified timestamp: >30 days shows unverified banner, >60 days archived from public catalog
     },
     description: {
       type: String,
@@ -48,7 +51,7 @@ const productSchema = new mongoose.Schema(
     },
   },
   {
-    timestamps: true, // Automatically adds 'createdAt' and 'updatedAt' fields
+    timestamps: true,
   },
 );
 

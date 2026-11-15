@@ -17,10 +17,10 @@ const processUploadedJerseyPhotos = async (ctx, photoList, captionText) => {
     .filter(Boolean);
   const senderId = String(ctx.from.id);
 
-  // Security check
-  if (adminChatIds.length > 0 && !adminChatIds.includes(senderId)) {
+  // Security check: Only allow explicitly authorized admin chat IDs
+  if (adminChatIds.length === 0 || !adminChatIds.includes(senderId)) {
     return ctx.reply(
-      `🚫 Unauthorized. Your Chat ID is \`${senderId}\`.\nAsk the store owner to add your Chat ID to TELEGRAM_ADMIN_CHAT_ID in .env to grant access.`,
+      "🚫 Unauthorized. You do not have permission to upload products to JerseyTrove.",
       { parse_mode: "Markdown" }
     );
   }
@@ -124,7 +124,8 @@ export const sendTelegramOrderNotification = async (order) => {
     `👕 *Kits Ordered*:\n${itemsList}\n\n` +
     `💰 *Subtotal*: ₹${order.subtotal}\n` +
     `🚚 *Shipping*: ₹${order.shippingFee}\n` +
-    `💵 *TOTAL PAID (UPI)*: *₹${order.totalAmount}*\n\n` +
+    `💵 *TOTAL PAID (UPI)*: *₹${order.totalAmount}*\n` +
+    (order.upiUtr ? `🔢 *UPI UTR / Txn Ref*: \`${order.upiUtr}\`\n\n` : "\n") +
     `👇 Verify payment in your UPI app and choose an action:`;
 
   const inlineKeyboard = {
@@ -180,6 +181,17 @@ export const initTelegramBot = () => {
 
     // Inline callback handler for Accept / Reject order buttons
     bot.on("callback_query", async (ctx) => {
+      const senderId = String(ctx.from.id);
+      const adminChatIds = (process.env.TELEGRAM_ADMIN_CHAT_ID || "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
+
+      // Verify sender is authorized admin
+      if (adminChatIds.length === 0 || !adminChatIds.includes(senderId)) {
+        return ctx.answerCbQuery("🚫 Unauthorized: Admin access required.");
+      }
+
       const data = ctx.callbackQuery.data || "";
       if (data.startsWith("accept_") || data.startsWith("reject_")) {
         const isAccept = data.startsWith("accept_");

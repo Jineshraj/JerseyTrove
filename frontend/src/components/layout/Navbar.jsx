@@ -39,21 +39,12 @@ const Navbar = () => {
     const timer = setTimeout(async () => {
       try {
         setIsSearching(true);
-        const res = await fetch(`${API_BASE_URL}/api/products`);
+        const q = searchQuery.trim();
+        const res = await fetch(`${API_BASE_URL}/api/products?search=${encodeURIComponent(q)}&limit=5`);
         if (res.ok) {
           const payload = await res.json();
-          const items = payload.data || payload.products || payload;
-          const products = Array.isArray(items) ? items : [];
-
-          const q = searchQuery.toLowerCase().trim();
-          const filtered = products.filter(
-            (p) =>
-              (p.name && p.name.toLowerCase().includes(q)) ||
-              (p.team && p.team.toLowerCase().includes(q)) ||
-              (Array.isArray(p.categories) &&
-                p.categories.some((c) => String(c).toLowerCase().includes(q)))
-          );
-          setSearchResults(filtered.slice(0, 5));
+          const items = payload.data || payload.products || [];
+          setSearchResults(Array.isArray(items) ? items : []);
         }
       } catch (err) {
         console.error("Navbar search error:", err);
@@ -273,14 +264,15 @@ const Navbar = () => {
                       product.imageUrl ||
                       product.image;
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={product._id || product.id}
                         onClick={() => {
                           setIsSearchOpen(false);
                           setSearchQuery("");
                           navigate(`/product/${product._id || product.id}`);
                         }}
-                        className="flex items-center gap-4 p-3 rounded-2xl hover:bg-slate-50 cursor-pointer transition border border-transparent hover:border-slate-100"
+                        className="w-full text-left flex items-center gap-4 p-3 rounded-2xl hover:bg-slate-50 cursor-pointer transition border border-transparent hover:border-slate-100 focus:outline-none focus:bg-slate-50"
                       >
                         <div className="h-14 w-12 rounded-xl bg-slate-100 overflow-hidden shrink-0">
                           <img
@@ -289,7 +281,7 @@ const Navbar = () => {
                             className="h-full w-full object-cover"
                           />
                         </div>
-                        <div className="flex-1">
+                        <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold text-slate-900 truncate">
                             {product.name}
                           </p>
@@ -297,7 +289,10 @@ const Navbar = () => {
                             {product.team || product.quality || "Jersey"}
                           </p>
                         </div>
-                        <p className="text-sm font-bold text-slate-900">
+                        <p className="text-sm font-bold text-slate-900 shrink-0">
+                          ₹{product.price}
+                        </p>
+                      </button>
                           ₹{product.price || 399}
                         </p>
                       </div>

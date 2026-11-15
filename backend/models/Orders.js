@@ -6,15 +6,17 @@ const orderSchema = new mongoose.Schema(
       type: String,
       required: true,
       unique: true,
+      index: true,
     },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       required: false,
       ref: "User",
+      index: true,
     },
     customer: {
       fullName: { type: String, required: true },
-      email: { type: String, required: true },
+      email: { type: String, required: true, lowercase: true, trim: true },
       primaryPhone: { type: String, required: true },
       altPhone: { type: String, default: "" },
       flatBuilding: { type: String, required: true },
@@ -38,6 +40,7 @@ const orderSchema = new mongoose.Schema(
     totalAmount: { type: Number, required: true },
     paymentMethod: { type: String, default: "UPI" },
     upiVpa: { type: String, default: "" },
+    upiUtr: { type: String, default: "" }, // 12-digit UPI transaction reference / UTR
     paymentStatus: {
       type: String,
       enum: ["PENDING_VERIFICATION", "CONFIRMED", "REJECTED", "SHIPPED", "DELIVERED"],

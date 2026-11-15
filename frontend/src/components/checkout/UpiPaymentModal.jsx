@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { X, QrCode, Smartphone, CheckCircle, Copy, Check } from "lucide-react";
+import { X, QrCode, Smartphone, CheckCircle, Copy, Check, Hash } from "lucide-react";
 import { toast } from "sonner";
 import API_BASE_URL from "../../utils/api";
 
@@ -8,6 +8,7 @@ const UpiPaymentModal = ({ open, onClose, orderData, onPaymentSubmitted }) => {
   const [submitting, setSubmitting] = useState(false);
   const [upiList, setUpiList] = useState(["jineshr101@okaxis"]);
   const [selectedUpiId, setSelectedUpiId] = useState("jineshr101@okaxis");
+  const [upiUtr, setUpiUtr] = useState("");
 
   useEffect(() => {
     const fetchUpiConfig = async () => {
@@ -27,13 +28,14 @@ const UpiPaymentModal = ({ open, onClose, orderData, onPaymentSubmitted }) => {
 
     if (open) {
       fetchUpiConfig();
+      setUpiUtr("");
     }
   }, [open]);
 
   if (!open || !orderData) return null;
 
   const upiId = selectedUpiId || "jineshr101@okaxis";
-  const orderId = orderData.orderId || `JT-${Math.floor(1000 + Math.random() * 9000)}`;
+  const orderId = orderData.orderId || `JT-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
   const totalAmount = orderData.totalAmount || 399;
 
   // Build standard NPCI UPI Deep Link URI
@@ -50,9 +52,24 @@ const UpiPaymentModal = ({ open, onClose, orderData, onPaymentSubmitted }) => {
   };
 
   const handleConfirmPaid = async () => {
+    const cleanUtr = upiUtr.trim();
+    if (!cleanUtr) {
+      toast.error("Please enter the 12-digit UPI UTR / Transaction Reference number");
+      return;
+    }
+    if (cleanUtr.length < 6) {
+      toast.error("Please enter a valid UPI transaction reference / UTR number");
+      return;
+    }
+
     try {
       setSubmitting(true);
-      await onPaymentSubmitted({ ...orderData, orderId, upiVpa: upiId });
+      await onPaymentSubmitted({
+        ...orderData,
+        orderId,
+        upiVpa: upiId,
+        upiUtr: cleanUtr,
+      });
     } catch (err) {
       console.error("Payment submission error:", err);
     } finally {
@@ -151,12 +168,30 @@ const UpiPaymentModal = ({ open, onClose, orderData, onPaymentSubmitted }) => {
             </div>
           </div>
 
+          {/* Required UTR Input */}
+          <div className="pt-2 text-left space-y-1.5 border-t border-slate-100">
+            <label className="block text-xs font-bold text-slate-700 flex items-center gap-1">
+              <Hash size={14} /> 12-Digit UPI Transaction ID / UTR <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={upiUtr}
+              onChange={(e) => setUpiUtr(e.target.value)}
+              placeholder="e.g. 412345678901 (from GPay / PhonePe)"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono font-semibold text-slate-900 placeholder:text-slate-400 focus:border-black focus:outline-none"
+              maxLength={22}
+            />
+            <p className="text-[10px] text-slate-400">
+              Found in your UPI app under transaction details. Admin verifies this against bank records.
+            </p>
+          </div>
+
           {/* Confirmation Action */}
-          <div className="pt-4 border-t border-slate-100">
+          <div className="pt-2">
             <button
               onClick={handleConfirmPaid}
               disabled={submitting}
-              className="w-full flex items-center justify-center gap-2 rounded-none bg-emerald-600 py-4 px-6 text-xs font-black uppercase tracking-widest text-white shadow-md hover:bg-emerald-700 transition"
+              className="w-full flex items-center justify-center gap-2 rounded-none bg-emerald-600 py-4 px-6 text-xs font-black uppercase tracking-widest text-white shadow-md hover:bg-emerald-700 transition disabled:opacity-50"
             >
               <CheckCircle size={18} />
               <span>{submitting ? "Submitting Order..." : "I Have Paid — Submit Order"}</span>

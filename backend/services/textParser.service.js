@@ -25,9 +25,9 @@ export const parseJerseyTextWithRegex = (text) => {
   const cleanText = stripEmojis(text);
   const lines = cleanText.split("\n").map((l) => l.trim()).filter(Boolean);
 
-  // Extract Price (Default: 399 if not provided)
+  // Extract Price (Only accept explicit ₹/Rs/INR/price indicators, default to 399)
   let price = 399;
-  const priceMatch = cleanText.match(/(?:₹|rs\.?|inr|price:?\s*)?\s*([1-9]\d{2,4})/i);
+  const priceMatch = cleanText.match(/(?:₹|rs\.?|inr|price:?\s*)\s*([1-9]\d{2,4})/i);
   if (priceMatch && priceMatch[1]) {
     price = parseInt(priceMatch[1], 10);
   }
@@ -91,7 +91,7 @@ export const parseJerseyTextWithRegex = (text) => {
 
   // Extract Name & Team (stripped of emojis)
   let name = lines[0] || "Football Jersey";
-  name = name.replace(/(?:₹|rs\.?|inr|price:?\s*)?\s*[1-9]\d{2,4}/gi, "").trim() || "Football Jersey";
+  name = name.replace(/(?:₹|rs\.?|inr|price:?\s*)\s*[1-9]\d{2,4}/gi, "").trim() || "Football Jersey";
   name = stripEmojis(name);
 
   let team = "Football Club";

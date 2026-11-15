@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Package, Clock, CheckCircle2, Truck, ArrowRight, RefreshCw } from "lucide-react";
+import { Package, Clock, CheckCircle2, Truck, ArrowRight, RefreshCw, XCircle } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import API_BASE_URL from "../utils/api";
+import { apiFetch } from "../utils/api";
 
 const Orders = () => {
   const { user } = useAuth();
@@ -12,21 +12,13 @@ const Orders = () => {
   const fetchOrders = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/orders`);
+      const res = await apiFetch(`/api/orders`);
       if (res.ok) {
         const payload = await res.json();
-        const items = payload.data || payload.orders || payload;
-        const allOrders = Array.isArray(items) ? items : [];
-
-        // Filter orders for the logged-in user if email exists, or show mock/stored orders
-        const userOrders = user?.email
-          ? allOrders.filter(
-              (o) =>
-                o.customer?.email?.toLowerCase() === user.email.toLowerCase(),
-            )
-          : allOrders;
-
-        setOrders(userOrders);
+        const items = payload.orders || payload.data || [];
+        setOrders(Array.isArray(items) ? items : []);
+      } else {
+        setOrders([]);
       }
     } catch (err) {
       console.error("Fetch orders error:", err);
@@ -52,7 +44,7 @@ const Orders = () => {
     if (s.includes("REJECT")) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-rose-600 border border-rose-500/20">
-          Order Payment Failed
+          <XCircle size={13} /> Order Payment Rejected
         </span>
       );
     }
@@ -74,18 +66,18 @@ const Orders = () => {
     <div className="bg-slate-50 min-h-screen py-12 px-4 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1000px]">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-6 mb-8">
+        <div className="mb-8 flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-black text-slate-900 tracking-tight sm:text-4xl">
+            <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
+              Account Overview
+            </span>
+            <h1 className="text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">
               My Orders
             </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Track delivery status and view order details.
-            </p>
           </div>
           <button
             onClick={fetchOrders}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:border-black hover:text-black transition"
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100"
           >
             <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
             <span>Refresh Status</span>
@@ -119,29 +111,41 @@ const Orders = () => {
         ) : (
           <div className="space-y-6">
             {orders.map((order) => {
-              const orderId = order.orderId || `JT-${order._id?.slice(-6).toUpperCase()}`;
-              const dateStr = order.createdAt
-                ? new Date(order.createdAt).toLocaleDateString("en-IN", {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  })
-                : "Recent";
+              const formattedDate = new Date(
+                order.createdAt || Date.now()
+              ).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              });
 
               return (
                 <div
-                  key={order._id || order.id || orderId}
-                  className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm overflow-hidden"
+                  key={order._id || order.orderId}
+                  className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm transition hover:shadow-md sm:p-8"
                 >
-                  {/* Order Top Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 mb-4">
+                  {/* Top Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
                     <div>
-                      <span className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                        Order #{orderId}
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        Order ID
                       </span>
-                      <p className="text-xs text-slate-500 mt-0.5">Placed on {dateStr}</p>
+                      <p className="text-base font-black text-slate-900">
+                        #{order.orderId}
+                      </p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">{formattedDate}</p>
                     </div>
-                    <div>{getStatusBadge(order.paymentStatus || order.status)}</div>
+
+                    <div className="text-right">
+                      {getStatusBadge(order.paymentStatus)}
+                      {order.upiUtr && (
+                        <p className="text-[11px] font-mono font-medium text-slate-400 mt-1">
+                          UTR: {order.upiUtr}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   {/* Items List */}
@@ -166,7 +170,7 @@ const Orders = () => {
                             {item.name}
                           </p>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            Size: <span className="font-semibold text-slate-700">{item.size || "M"}</span> | Qty: {item.quantity || 1}
+                            Size: <span className="font-semibold text-slate-700">{item.size || "M"}</span> | Qty: {item.qty || item.quantity || 1}
                           </p>
                         </div>
                         <p className="text-sm font-bold text-slate-900 shrink-0">
@@ -180,12 +184,16 @@ const Orders = () => {
                   <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4 text-xs">
                     <div className="text-slate-600 max-w-md">
                       <span className="font-bold text-slate-900">Delivery Address: </span>
-                      {order.customer?.street || order.customer?.address},{" "}
-                      {order.customer?.city}, {order.customer?.state} - {order.customer?.pincode}
+                      {order.customer?.flatBuilding && order.customer.flatBuilding !== "N/A"
+                        ? `${order.customer.flatBuilding}, `
+                        : ""}
+                      {order.customer?.streetColony || order.customer?.street || ""},{" "}
+                      {order.customer?.cityTown || order.customer?.city || ""},{" "}
+                      {order.customer?.state} - {order.customer?.pincode}
                     </div>
                     <div className="text-right">
                       <span className="text-slate-400 uppercase tracking-wider font-semibold">Total Paid: </span>
-                      <span className="text-base font-black text-slate-900">₹{order.totalAmount || order.subtotal || 399}</span>
+                      <span className="text-base font-black text-slate-900">₹{(order.totalAmount || order.subtotal || 399).toLocaleString("en-IN")}</span>
                     </div>
                   </div>
                 </div>

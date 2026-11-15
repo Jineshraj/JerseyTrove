@@ -1,53 +1,90 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Eye, EyeOff, KeyRound } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, CheckCircle2 } from "lucide-react";
 import InputField from "../components/common/InputField";
 import { toast } from "sonner";
-import { z } from "zod";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import API_BASE_URL from "../utils/api";
 
-const resetSchema = z.object({
-  email: z.string().email("Invalid Email address"),
-  newPassword: z.string().min(6, "New Password must contain at least 6 characters"),
-});
-
 const ForgotPassword = () => {
+  const [step, setStep] = useState(1); // 1 = Request Token, 2 = Set New Password
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm({ resolver: zodResolver(resetSchema) });
+  // Step 1: Request reset token
+  const handleRequestToken = async (e) => {
+    e.preventDefault();
+    if (!email.trim() || !/\S+@\S+\.\S+/.test(email)) {
+      toast.error("Please enter a valid email address");
+      return;
+    }
 
-  const onResetPassword = async (data) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/reset-password`, {
+      setIsSubmitting(true);
+      const res = await fetch(`${API_BASE_URL}/api/users/forgot-password`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: data.email,
-          newPassword: data.newPassword,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
       });
 
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        toast.error(result.message || "Failed to reset password. Please check your email.");
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        toast.error(data.message || "Failed to request password reset");
         return;
       }
 
-      toast.success(result.message || "Password updated successfully!");
+      toast.success(data.message || "Reset token generated!");
+      if (data.resetToken) {
+        setToken(data.resetToken);
+      }
+      setStep(2);
+    } catch (err) {
+      console.error("Forgot password request error:", err);
+      toast.error("Network error. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Step 2: Reset password using verified token
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    if (!token.trim()) {
+      toast.error("Reset token is required");
+      return;
+    }
+    if (newPassword.length < 6) {
+      toast.error("New password must be at least 6 characters long");
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      const res = await fetch(`${API_BASE_URL}/api/users/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: token.trim(),
+          newPassword,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        toast.error(data.message || "Failed to reset password");
+        return;
+      }
+
+      toast.success("Password updated successfully! Please sign in.");
       navigate("/login", { replace: true });
     } catch (err) {
       console.error("Reset password error:", err);
-      toast.error("Network error. Please check server connection.");
+      toast.error("Network error. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -81,43 +118,74 @@ const ForgotPassword = () => {
           Reset Password
         </h2>
         <p className="mt-2 text-sm text-gray-600 font-medium">
-          Enter your registered email and choose a new password.
+          {step === 1
+            ? "Enter your registered email to receive a password reset token."
+            : "Enter your verification token and your new password."}
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-white py-8 px-4 shadow-xl sm:px-10 border border-gray-100 rounded-2xl">
-          <form
-            className="space-y-6"
-            onSubmit={handleSubmit(onResetPassword)}
-            noValidate
-          >
-            <InputField
-              label="Account Email Address"
-              type="email"
-              name="email"
-              placeholder="you@example.com"
-              error={errors.email?.message}
-              {...register("email")}
-              required
-            />
-
-            <div>
+          {step === 1 ? (
+            <form className="space-y-6" onSubmit={handleRequestToken} noValidate>
               <InputField
-                label="New Password"
-                type={showPassword ? "text" : "password"}
-                name="newPassword"
-                error={errors.newPassword?.message}
-                {...register("newPassword")}
-                placeholder="••••••••"
+                label="Account Email Address"
+                type="email"
+                name="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
                 required
-                autoCapitalize="none"
-                autoCorrect="off"
-                rightIcon={PasswordToggle}
               />
-            </div>
 
-            <div>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="relative overflow-hidden group w-full py-4 px-4 border-2 border-black bg-transparent text-sm font-black uppercase tracking-widest text-black rounded-none transition"
+              >
+                <span className="absolute inset-0 w-full h-full bg-black -translate-x-full transition-transform duration-500 ease-out group-hover:translate-x-0"></span>
+                <span className="relative z-10 flex items-center justify-center gap-2 transition-colors duration-300 group-hover:text-white">
+                  {isSubmitting ? (
+                    "Generating Token..."
+                  ) : (
+                    <>
+                      Send Reset Token <ArrowRight size={18} />
+                    </>
+                  )}
+                </span>
+              </button>
+            </form>
+          ) : (
+            <form className="space-y-6" onSubmit={handleResetPassword} noValidate>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                  Reset Token
+                </label>
+                <input
+                  type="text"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="Paste your 64-char reset token"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono font-semibold text-slate-900 focus:border-black focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <InputField
+                  label="New Password"
+                  type={showPassword ? "text" : "password"}
+                  name="newPassword"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  rightIcon={PasswordToggle}
+                />
+              </div>
+
               <button
                 type="submit"
                 disabled={isSubmitting}
@@ -129,13 +197,21 @@ const ForgotPassword = () => {
                     "Updating Password..."
                   ) : (
                     <>
-                      Update Password <ArrowRight size={18} />
+                      Confirm New Password <CheckCircle2 size={18} />
                     </>
                   )}
                 </span>
               </button>
-            </div>
-          </form>
+
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="w-full text-center text-xs font-bold text-slate-500 hover:text-black mt-2 underline"
+              >
+                Request a different token
+              </button>
+            </form>
+          )}
 
           <div className="mt-8 border-t border-gray-200 pt-6">
             <p className="text-center text-sm text-gray-600 font-medium">
