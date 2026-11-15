@@ -1,6 +1,6 @@
 # 🏆 JerseyTrove — Modern Streetwear & Football Kit Storefront
 
-A full-stack MERN e-commerce application built for a football kit and retro jersey reselling business. **JerseyTrove** combines a high-end streetwear studio design aesthetic with AI-powered inventory automation, instant NPCI UPI payments, dual Web + Telegram order verification, and All-India shipping location auto-detection.
+A full-stack MERN e-commerce application built for a football kit and retro jersey reselling business. **JerseyTrove** combines a high-end streetwear studio design aesthetic with AI-powered inventory automation, manual UPI payments with admin verification, dual Web + Telegram order verification, and All-India shipping location auto-detection.
 
 ---
 
@@ -10,6 +10,7 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
 - **Mobile Native Deep-Linking**: Mobile customers tap **"Open Mobile UPI App to Pay"** to launch GPay, PhonePe, Paytm, or BHIM directly with pre-filled VPA, order ID (`JT-XXXX`), and exact total amount.
 - **Desktop Dynamic QR Generator**: Generates a high-res scannable UPI QR code for desktop users.
 - **One-Tap VPA Copy**: Instant clipboard copy for manual UPI transactions.
+- **Manual verification**: There is no payment gateway. The customer pays via UPI and taps "I Have Paid"; the admin verifies the payment in their UPI app and confirms the order.
 
 ### 🔔 Dual Real-Time Admin Order Notification System
 - **Web Admin Dashboard (`/admin`)**:
@@ -42,9 +43,9 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
 - **Sharp Studio Buttons**: Clean, bold rectangular buttons (`rounded-none`) across all action CTA elements.
 - **Dark-Mode Retro Vault**: Dedicated dark-themed horizontal scroll section for vintage and classic reissues.
 
-### 🔒 Secure Auth & Multi-Admin Access Control
+### 🔒 Auth & Admin Access
 - **MongoDB Atlas Auth**: User registration and login using `bcryptjs` password hashing and 30-day `JWT` tokens.
-- **Environment-Driven Admin Access**: Secures `/admin` by checking `ADMIN_EMAILS` in `backend/.env`.
+- **Admin access**: The `/admin` area is limited to emails listed in `ADMIN_EMAILS` in `backend/.env`.
 - **Protected Route Guards**: Blocks unauthenticated or non-admin URL access with automatic redirect to `/login`.
 - **Self-Service Password Reset**: Dedicated `/forgot-password` flow to update password hashes in MongoDB.
 
@@ -59,7 +60,7 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
 
 ### Frontend
 - **Framework**: React 19, Vite 7
-- **Styling**: Vanilla CSS, TailwindCSS (v3), DM Sans Typography
+- **Styling**: Vanilla CSS, TailwindCSS (v4), DM Sans Typography
 - **Icons**: Lucide React
 - **Notifications**: Sonner Toasts
 - **Form Management**: React Hook Form, Zod Resolver
@@ -124,33 +125,33 @@ JERSEY TROVE WEB/
 
 ## ⚙️ Environment Variables Setup
 
-Create a `.env` file inside the `backend/` directory:
+Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env`, then fill in your own values. **Never commit real values to the repo** — `.env` files are gitignored for exactly that reason.
 
 ```env
 # Database Connection
-MONGO_URI=mongodb+srv://<USER>:<PASSWORD>@<CLUSTER>.mongodb.net/?appName=JerseyTroveDB
+MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?appName=<app-name>
 PORT=5000
 
 # Auth Security
-JWT_SECRET=your_custom_jwt_secret_key_here
-ADMIN_EMAILS=admin@example.com
-
-# Admin UPI Payment Configuration (Comma-separated)
-ADMIN_UPI_IDS=your_upi_id@okaxis
+JWT_SECRET=<a-random-32-plus-character-string>
+ADMIN_EMAILS=<admin1@example.com>,<admin2@example.com>
 
 # Cloudinary Media Storage
-CLOUDINARY_CLOUD_NAME=your_cloud_name
-CLOUDINARY_UPLOAD_PRESET=your_upload_preset
+CLOUDINARY_CLOUD_NAME=<your-cloud-name>
+CLOUDINARY_UPLOAD_PRESET=<your-upload-preset>
 
 # Telegram Bot & Order Notifications
-TELEGRAM_BOT_TOKEN=your_telegram_bot_token
-TELEGRAM_ADMIN_CHAT_ID=your_telegram_chat_id
+TELEGRAM_BOT_TOKEN=<your-bot-token-from-botfather>
+TELEGRAM_ADMIN_CHAT_ID=<your-chat-id>
+
+# UPI payment IDs (comma-separated)
+ADMIN_UPI_IDS=<your-upi-id>
+
+# CORS — set to your deployed frontend URL
+CORS_ORIGIN=http://localhost:5173
 
 # Google Gemini AI Key
-GEMINI_API_KEY=your_gemini_api_key_here
-
-# CORS Origin
-CORS_ORIGIN=http://localhost:5173
+GEMINI_API_KEY=<your-gemini-api-key>
 ```
 
 ---
