@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500" role="img" aria-label="Jersey image unavailable">
+  <rect width="400" height="500" fill="#e2e8f0"/>
+  <path d="M150 120l50-20 50 20 50 30-25 45-25-15v180h-100V180l-25 15-25-45z" fill="#cbd5e1" stroke="#94a3b8" stroke-width="6" stroke-linejoin="round"/>
+  <text x="200" y="430" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" fill="#64748b">Image unavailable</text>
+</svg>

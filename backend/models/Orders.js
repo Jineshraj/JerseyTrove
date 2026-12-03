@@ -40,16 +40,51 @@ const orderSchema = new mongoose.Schema(
     totalAmount: { type: Number, required: true },
     paymentMethod: { type: String, default: "UPI" },
     upiVpa: { type: String, default: "" },
-    upiUtr: { type: String, default: "" }, // 12-digit UPI transaction reference / UTR
+    upiUtr: {
+      type: String,
+      default: undefined,
+      index: {
+        unique: true,
+        partialFilterExpression: { upiUtr: { $gt: "" } },
+      },
+    }, // 12-digit UPI transaction reference / UTR
     paymentStatus: {
       type: String,
-      enum: ["PENDING_VERIFICATION", "CONFIRMED", "REJECTED", "SHIPPED", "DELIVERED"],
-      default: "PENDING_VERIFICATION",
+      enum: [
+        "AWAITING_PAYMENT",
+        "PENDING_VERIFICATION",
+        "CONFIRMED",
+        "REJECTED",
+        "SHIPPED",
+        "DELIVERED",
+      ],
+      default: "AWAITING_PAYMENT",
     },
     verifiedBy: {
       type: String,
-      default: "", // "WEB_ADMIN" or "TELEGRAM_BOT"
+      default: "", // "WEB_ADMIN", "TELEGRAM_BOT" or the admin email
     },
+    statusHistory: [
+      {
+        status: {
+          type: String,
+          enum: [
+            "AWAITING_PAYMENT",
+            "PENDING_VERIFICATION",
+            "CONFIRMED",
+            "REJECTED",
+            "SHIPPED",
+            "DELIVERED",
+          ],
+          required: true,
+        },
+        at: { type: Date, default: Date.now },
+        by: { type: String, default: "SYSTEM" },
+        note: { type: String, default: "" },
+      },
+    ],
+    telegramNotified: { type: Boolean, default: false },
+    telegramNotifiedAt: { type: Date, default: null },
     notes: { type: String, default: "" },
   },
   {

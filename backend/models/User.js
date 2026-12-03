@@ -20,7 +20,8 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, "Password is required"],
-      minlength: [6, "Password must be at least 6 characters long"],
+      minlength: [8, "Password must be at least 8 characters long"],
+      maxlength: [72, "Password must be 72 characters or fewer"],
     },
     isAdmin: {
       type: Boolean,

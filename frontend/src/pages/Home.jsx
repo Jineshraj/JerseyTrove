@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import ProductCard from "../features/product/ProductCard";
+import ProductImage from "../components/common/ProductImage";
+import placeholder from "../assets/placeholder.svg";
+import { formatPrice } from "../utils/formatPrice";
 import BannerVideo from "../assets/jerseytrove_banner.mp4";
 import collarJersey from "../assets/collarJersey.jpeg";
 import fullSleeve from "../assets/fullSleeve.jpeg";
@@ -9,17 +12,41 @@ import oversizeJersey from "../assets/oversizeJersey.jpeg";
 import normalJersey from "../assets/normalJersey.jpeg";
 import API_BASE_URL from "../utils/api";
 
+const HomeLoadError = ({ onRetry, dark = false }) => (
+  <div
+    className={`flex flex-col items-center justify-center gap-3 py-10 text-sm ${
+      dark ? "text-white/70" : "text-slate-500"
+    }`}
+  >
+    <p>We couldn&apos;t load the latest drops. Please try again.</p>
+    <button
+      type="button"
+      onClick={onRetry}
+      className={`inline-flex items-center gap-2 rounded-none border px-4 py-2 text-xs font-bold uppercase tracking-[0.2em] transition ${
+        dark
+          ? "border-white/30 bg-white/5 text-white hover:border-white/60"
+          : "border-slate-300 bg-white text-slate-700 hover:border-black hover:text-black"
+      }`}
+    >
+      <RefreshCw size={14} /> Retry
+    </button>
+  </div>
+);
+
 const Home = () => {
   const [retroJerseys, setRetroJerseys] = useState([]);
   const [latestJerseys, setLatestJerseys] = useState([]);
   const [heroJerseys, setHeroJerseys] = useState([]);
   const [activeHeroIdx, setActiveHeroIdx] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const fetchHomeProducts = async () => {
       try {
         setIsLoading(true);
+        setLoadError("");
         const response = await fetch(`${API_BASE_URL}/api/products`);
         if (!response.ok) {
           throw new Error("Failed to fetch products");
@@ -37,6 +64,9 @@ const Home = () => {
           );
           setHeroJerseys(sortedNewest.slice(0, 5));
           setLatestJerseys(sortedNewest.slice(0, 10));
+        } else {
+          setHeroJerseys([]);
+          setLatestJerseys([]);
         }
 
         const retroItems = products.filter((product) =>
@@ -51,6 +81,12 @@ const Home = () => {
         setRetroJerseys(retroItems.slice(0, 10));
       } catch (error) {
         console.error("Error fetching products:", error);
+        setLoadError(
+          error.name === "TimeoutError"
+            ? "Request timed out. Please check your connection and try again."
+            : "Unable to load products right now.",
+        );
+        setHeroJerseys([]);
         setRetroJerseys([]);
         setLatestJerseys([]);
       } finally {
@@ -59,7 +95,7 @@ const Home = () => {
     };
 
     fetchHomeProducts();
-  }, []);
+  }, [reloadKey]);
 
   // Auto-advance hero carousel every 4 seconds
   useEffect(() => {
@@ -123,7 +159,7 @@ const Home = () => {
               <div>
                 <Link to={`/product/${currentHeroItem._id || currentHeroItem.id}`}>
                   <div className="relative h-80 w-full overflow-hidden rounded-2xl">
-                    <img
+                    <ProductImage
                       src={
                         currentHeroItem.images?.[0] ||
                         currentHeroItem.imageUrl ||
@@ -142,7 +178,11 @@ const Home = () => {
                     <span className="truncate max-w-[200px]">
                       {currentHeroItem.name}
                     </span>
-                    <span>₹{currentHeroItem.price || 399}</span>
+                    <span>
+                      {typeof currentHeroItem.price === "number"
+                        ? formatPrice(currentHeroItem.price)
+                        : "Price unavailable"}
+                    </span>
                   </div>
                 </Link>
 
@@ -169,14 +209,14 @@ const Home = () => {
             ) : (
               <div>
                 <img
-                  src="https://images.unsplash.com/photo-1518605368461-1ee7c5147814?auto=format&fit=crop&w=900&q=80"
-                  alt="Featured kit"
+                  src={placeholder}
+                  alt="JerseyTrove fallback artwork"
                   className="h-80 w-full rounded-2xl object-cover"
                   loading="lazy"
                 />
                 <div className="mt-4 flex items-center justify-between text-xs uppercase tracking-[0.2em] text-white/70">
                   <span>Featured</span>
-                  <span>₹399</span>
+                  <span>Price unavailable</span>
                 </div>
               </div>
             )}
@@ -306,6 +346,8 @@ const Home = () => {
               <div className="flex h-44 items-center justify-center">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-300 border-t-slate-900"></div>
               </div>
+            ) : loadError ? (
+              <HomeLoadError onRetry={() => setReloadKey((key) => key + 1)} />
             ) : latestJerseys.length === 0 ? (
               <div className="py-8 text-sm text-slate-500">
                 No jerseys available right now.
@@ -324,6 +366,7 @@ const Home = () => {
                         id: jersey._id || jersey.id,
                         name: jersey.name,
                         price: jersey.price,
+                        stock: jersey.stock,
                         image:
                           jersey.images?.[0] ||
                           jersey.imageUrl ||
@@ -377,6 +420,11 @@ const Home = () => {
               <div className="flex h-44 items-center justify-center">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-white/30 border-t-white"></div>
               </div>
+            ) : loadError ? (
+              <HomeLoadError
+                dark
+                onRetry={() => setReloadKey((key) => key + 1)}
+              />
             ) : retroJerseys.length === 0 ? (
               <div className="py-8 text-sm text-white/70">
                 No retro jerseys available right now.
@@ -395,6 +443,7 @@ const Home = () => {
                         id: jersey._id || jersey.id,
                         name: jersey.name,
                         price: jersey.price,
+                        stock: jersey.stock,
                         image:
                           jersey.images?.[0] ||
                           jersey.imageUrl ||

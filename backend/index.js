@@ -2,39 +2,110 @@ import express from "express";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 import cors from "cors";
+import helmet from "helmet";
+import { globalLimiter } from "./middleware/rateLimiter.js";
 import productRoutes from "./routes/product.route.js";
 import userRoutes from "./routes/user.route.js";
 import orderRoutes from "./routes/order.route.js";
-import { initTelegramBot } from "./services/telegram.service.js";
+import { initTelegramBot, stopTelegramBot } from "./services/telegram.service.js";
+import { logger, requestLogger } from "./utils/logger.js";
 
 dotenv.config();
 
+const fatal = (message) => {
+  logger.error(message);
+  process.exit(1);
+};
+
 // Verify essential environment variables at startup
 if (!process.env.MONGO_URI) {
-  console.error("❌ FATAL: MONGO_URI is not defined in environment variables.");
-  process.exit(1);
+  fatal("FATAL: MONGO_URI is not defined in environment variables.");
 }
 
 if (!process.env.JWT_SECRET) {
-  console.error("❌ FATAL: JWT_SECRET is not defined in environment variables.");
-  process.exit(1);
+  fatal("FATAL: JWT_SECRET is not defined in environment variables.");
 }
 
+if (!(process.env.ADMIN_UPI_IDS || process.env.ADMIN_UPI_ID || "").trim()) {
+  fatal(
+    "FATAL: ADMIN_UPI_IDS (or legacy ADMIN_UPI_ID) is not defined in environment variables.",
+  );
+}
+
+if (
+  process.env.NODE_ENV === "production" &&
+  !(process.env.CORS_ORIGIN || "").trim()
+) {
+  fatal("FATAL: CORS_ORIGIN must be set when NODE_ENV is production.");
+}
+
+// Optional error tracking. The SDK is not required; structured logs are the
+// baseline. If SENTRY_DSN is set and @sentry/node is installed, use it.
+const initErrorTracking = async () => {
+  if (!process.env.SENTRY_DSN) {
+    logger.warn("SENTRY_DSN is not set; error tracking disabled.");
+    return null;
+  }
+
+  try {
+    const sentry = await import("@sentry/node");
+    sentry.init({
+      dsn: process.env.SENTRY_DSN,
+      environment: process.env.NODE_ENV || "development",
+      tracesSampleRate: 0,
+    });
+    logger.info("Sentry error tracking initialized.");
+    return sentry;
+  } catch (err) {
+    logger.warn(
+      "SENTRY_DSN is set but @sentry/node is unavailable; error tracking disabled.",
+      { error: err.message },
+    );
+    return null;
+  }
+};
+
+const Sentry = await initErrorTracking();
+
 const app = express();
+
+// Only enable proxy trust when deployed behind Railway/Render (one trusted proxy).
+if (process.env.TRUST_PROXY === "1") {
+  app.set("trust proxy", 1);
+}
 const PORT = process.env.PORT || 5000;
 
+app.disable("x-powered-by");
+app.use(helmet());
 app.use(express.json());
+app.use(requestLogger);
+app.use("/api", globalLimiter);
+
+const allowedOrigins = (process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN
-      ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim())
-      : "http://localhost:5173",
+    origin: allowedOrigins.length > 0 ? allowedOrigins : "http://localhost:5173",
     credentials: true,
-  })
+  }),
 );
 
 app.get("/", (req, res) => {
   res.send("The Jersey Trove Backend is running");
+});
+
+// Unauthenticated liveness/readiness probe. A live server with a dead database
+// must not report healthy.
+app.get("/health", (req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  return res.status(connected ? 200 : 503).json({
+    ok: connected,
+    db: connected ? "connected" : "disconnected",
+    uptime: Number(process.uptime().toFixed(3)),
+  });
 });
 
 // Mounted Routes
@@ -44,14 +115,14 @@ app.use("/api/orders", orderRoutes); // Mounted order routes (C2)
 
 // API Config Endpoint (returns dynamic UPI VPAs from .env)
 app.get("/api/config/upi", (req, res) => {
-  const upiIds = (process.env.ADMIN_UPI_IDS || process.env.ADMIN_UPI_ID || "jineshr101@okaxis")
+  const upiIds = (process.env.ADMIN_UPI_IDS || process.env.ADMIN_UPI_ID)
     .split(",")
     .map((e) => e.trim())
     .filter(Boolean);
 
   return res.json({
     success: true,
-    primaryUpiId: upiIds[0] || "jineshr101@okaxis",
+    primaryUpiId: upiIds[0],
     upiIds,
   });
 });
@@ -66,27 +137,102 @@ app.use((req, res) => {
 
 // Central Error Handler Middleware
 app.use((err, req, res, next) => {
-  console.error("Unhandled error:", err);
-  res.status(err.status || 500).json({
+  logger.error("Unhandled request error", {
+    error: err.message,
+    method: req.method,
+    path: (req.originalUrl || req.url || "").split("?")[0],
+  });
+  if (Sentry) {
+    Sentry.captureException(err);
+  }
+
+  const status = err.status || 500;
+  if (process.env.NODE_ENV === "production" && status >= 500) {
+    return res.status(500).json({ success: false, message: "Server Error" });
+  }
+  return res.status(status).json({
     success: false,
     message: err.message || "Internal Server Error",
   });
 });
 
-// Connect to MongoDB and start listening
-const startServer = async () => {
-  try {
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log("✅ Connected to MongoDB successfully!");
-    app.listen(PORT, () => {
-      console.log(`The server is running on PORT ${PORT}`);
-      // Initialize Telegram Bot for Admin product uploads and notifications
-      initTelegramBot();
-    });
-  } catch (err) {
-    console.error("❌ MongoDB connection failed:", err.message);
-    process.exit(1);
+// Start accepting requests first so /health can report the database state,
+// then connect with exponential backoff instead of exiting on a blip.
+const server = app.listen(PORT, () => {
+  logger.info("Server listening", { port: Number(PORT) });
+  initTelegramBot();
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const connectWithRetry = async () => {
+  const maxAttempts = 5;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await mongoose.connect(process.env.MONGO_URI);
+      logger.info("MongoDB connected", { attempt });
+      return true;
+    } catch (err) {
+      const retryInMs = 1000 * 2 ** (attempt - 1); // 1s, 2s, 4s, 8s, 16s
+      logger.error("MongoDB connection attempt failed", {
+        attempt,
+        maxAttempts,
+        retryInMs,
+        error: err.message,
+      });
+      await sleep(retryInMs);
+    }
   }
+
+  logger.error("MongoDB connection failed after all retries; exiting.");
+  return false;
 };
 
-startServer();
+connectWithRetry().then((connected) => {
+  if (!connected) {
+    process.exit(1);
+  }
+});
+
+let shuttingDown = false;
+
+const shutdown = async (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info("Graceful shutdown started", { signal });
+
+  const forceExit = setTimeout(() => {
+    logger.error("Graceful shutdown timed out; forcing exit.");
+    process.exit(1);
+  }, 10000);
+  forceExit.unref();
+
+  await new Promise((resolve) => server.close(resolve));
+
+  try {
+    await mongoose.connection.close();
+    logger.info("MongoDB connection closed.");
+  } catch (err) {
+    logger.error("MongoDB connection close failed", { error: err.message });
+  }
+
+  try {
+    await stopTelegramBot();
+  } catch (err) {
+    logger.error("Telegram bot stop failed", { error: err.message });
+  }
+
+  clearTimeout(forceExit);
+  logger.info("Graceful shutdown complete", { signal });
+  process.exit(0);
+};
+
+process.on("SIGTERM", () => {
+  shutdown("SIGTERM");
+});
+process.on("SIGINT", () => {
+  shutdown("SIGINT");
+});
+
+export { app, server, connectWithRetry };

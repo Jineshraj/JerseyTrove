@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import dotenv from "dotenv";
+import { logger } from "../utils/logger.js";
 
 dotenv.config();
 
@@ -37,11 +38,11 @@ const run = async () => {
       ],
     );
 
-    console.log(
-      `Migrated ${result.modifiedCount} products (added images[0] from imageUrl).`,
-    );
+    logger.info("Image URL migration complete", {
+      migrated: result.modifiedCount,
+    });
   } catch (error) {
-    console.error("Migration failed:", error.message);
+    logger.error("Migration failed", { error: error.message });
     process.exitCode = 1;
   } finally {
     await mongoose.disconnect();

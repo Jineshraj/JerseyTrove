@@ -1,7 +1,16 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, useEffect } from "react";
+import { toast } from "sonner";
 
 const CartContext = createContext(null);
+const MAX_ITEM_QTY = 10;
+
+const maxQtyFor = (item) => {
+  if (typeof item?.stock === "number") {
+    return Math.min(MAX_ITEM_QTY, Math.max(0, item.stock));
+  }
+  return MAX_ITEM_QTY;
+};
 
 export const CartProvider = ({ children }) => {
   const [cartItems, setCartItems] = useState(() => {
@@ -27,6 +36,29 @@ export const CartProvider = ({ children }) => {
     const size = product.size || product.selectedSize || "M";
     const incomingId = product._id || product.id;
     const cartKey = `${incomingId}_${size}`;
+    const maxQty = maxQtyFor(product);
+
+    if (maxQty <= 0) {
+      toast.error("This jersey is out of stock.");
+      return;
+    }
+
+    const requestedQty = Math.max(1, parseInt(product.qty, 10) || 1);
+    const existing = cartItems.find(
+      (item) => (item.cartKey || `${item._id || item.id}_${item.size}`) === cartKey,
+    );
+    const currentQty = existing?.qty || 0;
+
+    if (currentQty >= maxQty) {
+      toast.info(`Only ${maxQty} available for this jersey.`);
+      return;
+    }
+
+    if (currentQty + requestedQty > maxQty) {
+      toast.info(`Maximum ${maxQty} units allowed for this jersey.`);
+    }
+
+    const allowedQty = Math.min(maxQty, currentQty + requestedQty);
 
     setCartItems((prev) => {
       const existingIndex = prev.findIndex(
@@ -35,23 +67,51 @@ export const CartProvider = ({ children }) => {
       if (existingIndex > -1) {
         return prev.map((item, idx) =>
           idx === existingIndex
-            ? { ...item, qty: (item.qty || 1) + (product.qty || 1) }
+            ? { ...item, qty: Math.min(maxQty, allowedQty) }
             : item,
         );
       }
-      return [...prev, { ...product, cartKey, size, qty: product.qty || 1 }];
+      return [
+        ...prev,
+        {
+          ...product,
+          cartKey,
+          size,
+          qty: Math.min(maxQty, requestedQty),
+        },
+      ];
     });
   };
 
   const updateQty = (keyOrId, delta) => {
+    const item = cartItems.find(
+      (cartItem) => (cartItem.cartKey || cartItem._id || cartItem.id) === keyOrId,
+    );
+
+    if (!item) return;
+
+    const maxQty = maxQtyFor(item);
+    const nextQty = Math.max(0, (item.qty || 1) + delta);
+
+    if (nextQty > maxQty) {
+      toast.info(`Maximum ${maxQty} units allowed for this jersey.`);
+      return;
+    }
+
     setCartItems((prev) =>
       prev
-        .map((item) =>
-          (item.cartKey || item._id || item.id) === keyOrId
-            ? { ...item, qty: Math.max(0, (item.qty || 1) + delta) }
-            : item,
+        .map((cartItem) =>
+          (cartItem.cartKey || cartItem._id || cartItem.id) === keyOrId
+            ? {
+                ...cartItem,
+                qty: Math.max(
+                  0,
+                  Math.min(maxQty, (cartItem.qty || 1) + delta),
+                ),
+              }
+            : cartItem,
         )
-        .filter((item) => (item.qty || 0) > 0),
+        .filter((cartItem) => (cartItem.qty || 0) > 0),
     );
   };
 

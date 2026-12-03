@@ -10,13 +10,14 @@ import {
   uploadToCloudinary,
   uploadMultipleToCloudinary,
 } from "../utils/cloudinary.js";
-import API_BASE_URL, { apiFetch } from "../utils/api.js";
+import { apiFetch } from "../utils/api.js";
 
 // Shape of the jersey form (used for reset + default values)
 const initialForm = {
   name: "",
   team: "",
   price: "",
+  stock: "",
   sizes: [],
   quality: "",
   collarType: "",
@@ -51,7 +52,9 @@ const Admin = () => {
   const fetchJerseys = async () => {
     try {
       setIsLoading(true);
-      const response = await fetch(`${API_BASE_URL}/api/products?includeArchived=true`);
+      const response = await apiFetch(
+        "/api/products?includeArchived=true",
+      );
       if (!response.ok) {
         throw new Error("JERSEYS CANT BE FETCHED AT THE MOMENT");
       }
@@ -205,8 +208,26 @@ const Admin = () => {
       return;
     }
     const numericPrice = Number(formData.price);
-    if (isNaN(numericPrice) || numericPrice <= 0) {
-      toast.error("Please enter a valid positive price");
+    if (
+      String(formData.price).trim() === "" ||
+      !Number.isFinite(numericPrice) ||
+      numericPrice < 0
+    ) {
+      toast.error("Please enter a valid price of 0 or more");
+      return;
+    }
+
+    const hasStockValue =
+      formData.stock !== "" &&
+      formData.stock !== null &&
+      formData.stock !== undefined;
+    const numericStock = Number(formData.stock);
+
+    if (
+      hasStockValue &&
+      (!Number.isInteger(numericStock) || numericStock < 0)
+    ) {
+      toast.error("Stock must be a whole number of 0 or more, or left blank");
       return;
     }
 
@@ -231,6 +252,7 @@ const Admin = () => {
         name: formData.name.trim(),
         team: formData.team?.trim() || "Football Club",
         price: numericPrice,
+        stock: hasStockValue ? numericStock : null,
         sizes: Array.isArray(formData.sizes) && formData.sizes.length > 0 ? formData.sizes : ["S", "M", "L", "XL"],
         quality: formData.quality || "Sublimation",
         collarType: formData.collarType || "Round Neck",

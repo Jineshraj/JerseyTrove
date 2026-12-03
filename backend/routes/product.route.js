@@ -1,7 +1,14 @@
 import express from "express";
 import mongoose from "mongoose";
 import Product from "../models/Products.js";
-import { protect, adminOnly } from "../middleware/protect.js";
+import { protect, adminOnly, optionalAuth } from "../middleware/protect.js";
+import { logger } from "../utils/logger.js";
+import {
+  MAX_QUERY_LENGTH,
+  escapeRegExp,
+  isValidProductPrice,
+  isValidStockValue,
+} from "../utils/validation.js";
 
 const router = express.Router();
 
@@ -9,6 +16,7 @@ const ALLOWED_PRODUCT_FIELDS = [
   "name",
   "team",
   "price",
+  "stock",
   "quality",
   "fitType",
   "collarType",
@@ -30,16 +38,43 @@ const sanitizeProductInput = (body = {}) => {
   return sanitized;
 };
 
+const invalidStockMessage =
+  "Stock must be a non-negative integer, or null to leave inventory untracked";
+
+const ARCHIVE_AFTER_MS = 60 * 24 * 60 * 60 * 1000;
+
+const isArchivedProduct = (product) =>
+  Boolean(
+    product?.lastVerifiedDate &&
+      new Date(product.lastVerifiedDate).getTime() <
+        Date.now() - ARCHIVE_AFTER_MS,
+  );
+
 // POST route for adding new Jerseys (Admin only)
 router.post("/", protect, adminOnly, async (req, res) => {
   try {
     const productData = sanitizeProductInput(req.body);
 
-    if (!productData.name || !productData.price) {
+    if (!productData.name || !String(productData.name).trim() || productData.price === undefined) {
       return res.status(400).json({
         success: false,
         message: "Product name and price are required",
       });
+    }
+
+    if (!isValidProductPrice(productData.price)) {
+      return res.status(400).json({
+        success: false,
+        message: "Price must be a non-negative number",
+      });
+    }
+
+    if (
+      productData.stock !== undefined &&
+      productData.stock !== null &&
+      !isValidStockValue(productData.stock)
+    ) {
+      return res.status(400).json({ success: false, message: invalidStockMessage });
     }
 
     const newJersey = new Product(productData);
@@ -51,24 +86,38 @@ router.post("/", protect, adminOnly, async (req, res) => {
       product: savedJersey,
     });
   } catch (error) {
-    console.error("Failed to add jersey:", error.message);
+    logger.error("Failed to add jersey", { error: error.message });
     res.status(400).json({
       success: false,
       message: "Failed to add jersey. Please check input values.",
-      details: error.name === "ValidationError" ? error.message : undefined,
+      details:
+        error.name === "ValidationError" && process.env.NODE_ENV !== "production"
+          ? error.message
+          : undefined,
     });
   }
 });
 
 // GET route to fetch all jerseys (hides items > 60 days old from public storefront unless includeArchived=true)
-router.get("/", async (req, res) => {
+router.get("/", optionalAuth, async (req, res) => {
   try {
     const { includeArchived, page, limit, search, category, team } = req.query;
+    const canIncludeArchived =
+      includeArchived === "true" && req.user?.isAdmin === true;
+
+    for (const [name, value] of Object.entries({ search, category, team })) {
+      if (value !== undefined && String(value).length > MAX_QUERY_LENGTH) {
+        return res.status(400).json({
+          success: false,
+          message: `${name} must be ${MAX_QUERY_LENGTH} characters or fewer`,
+        });
+      }
+    }
 
     let query = {};
-    if (includeArchived !== "true") {
+    if (!canIncludeArchived) {
       // Hide products where lastVerifiedDate is older than 60 days
-      const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+      const sixtyDaysAgo = new Date(Date.now() - ARCHIVE_AFTER_MS);
       query = {
         $or: [
           { lastVerifiedDate: { $gte: sixtyDaysAgo } },
@@ -78,7 +127,7 @@ router.get("/", async (req, res) => {
     }
 
     if (search) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const searchRegex = new RegExp(escapeRegExp(String(search).trim()), "i");
       query.$and = query.$and || [];
       query.$and.push({
         $or: [
@@ -90,11 +139,14 @@ router.get("/", async (req, res) => {
     }
 
     if (category) {
-      query.categories = new RegExp(`^${category.trim()}$`, "i");
+      query.categories = new RegExp(
+        `^${escapeRegExp(String(category).trim())}$`,
+        "i",
+      );
     }
 
     if (team) {
-      query.team = new RegExp(team.trim(), "i");
+      query.team = new RegExp(escapeRegExp(String(team).trim()), "i");
     }
 
     const pageNum = parseInt(page, 10) > 0 ? parseInt(page, 10) : 1;
@@ -123,7 +175,7 @@ router.get("/", async (req, res) => {
       count: allJerseys.length,
     });
   } catch (error) {
-    console.error("Failed to fetch jerseys:", error.message);
+    logger.error("Failed to fetch jerseys", { error: error.message });
     res.status(500).json({
       success: false,
       message: "Failed to fetch jerseys",
@@ -132,7 +184,7 @@ router.get("/", async (req, res) => {
 });
 
 // GET specific jersey by ID
-router.get("/:id", async (req, res) => {
+router.get("/:id", optionalAuth, async (req, res) => {
   const { id } = req.params;
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -152,13 +204,20 @@ router.get("/:id", async (req, res) => {
       });
     }
 
+    if (isArchivedProduct(singleJersey) && req.user?.isAdmin !== true) {
+      return res.status(404).json({
+        success: false,
+        message: "Jersey not found",
+      });
+    }
+
     res.status(200).json({
       success: true,
       data: singleJersey,
       product: singleJersey,
     });
   } catch (error) {
-    console.error("Failed to fetch jersey:", error.message);
+    logger.error("Failed to fetch jersey", { error: error.message });
     res.status(500).json({
       success: false,
       message: "Failed to fetch jersey",
@@ -178,6 +237,24 @@ router.put("/:id", protect, adminOnly, async (req, res) => {
   }
 
   const sanitizedUpdate = sanitizeProductInput(req.body);
+
+  if (
+    sanitizedUpdate.price !== undefined &&
+    !isValidProductPrice(sanitizedUpdate.price)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Price must be a non-negative number",
+    });
+  }
+
+  if (
+    sanitizedUpdate.stock !== undefined &&
+    sanitizedUpdate.stock !== null &&
+    !isValidStockValue(sanitizedUpdate.stock)
+  ) {
+    return res.status(400).json({ success: false, message: invalidStockMessage });
+  }
 
   try {
     const updatedJersey = await Product.findByIdAndUpdate(id, sanitizedUpdate, {
@@ -199,11 +276,14 @@ router.put("/:id", protect, adminOnly, async (req, res) => {
       product: updatedJersey,
     });
   } catch (error) {
-    console.error("Failed to update jersey:", error.message);
+    logger.error("Failed to update jersey", { error: error.message });
     res.status(400).json({
       success: false,
       message: "Failed to update jersey",
-      details: error.name === "ValidationError" ? error.message : undefined,
+      details:
+        error.name === "ValidationError" && process.env.NODE_ENV !== "production"
+          ? error.message
+          : undefined,
     });
   }
 });
@@ -234,7 +314,7 @@ router.delete("/:id", protect, adminOnly, async (req, res) => {
       message: "Jersey deleted successfully!",
     });
   } catch (error) {
-    console.error("Failed to delete jersey:", error.message);
+    logger.error("Failed to delete jersey", { error: error.message });
     return res.status(500).json({
       success: false,
       message: "Server error while deleting jersey",

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/auth";
 import {
   CircleUserRound,
   Target,
@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 const NavUserDropdown = () => {
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 

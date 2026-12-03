@@ -1,8 +1,10 @@
-import { ArrowLeftCircle, LucideShoppingCart } from "lucide-react";
+import { ArrowLeftCircle, LucideShoppingCart, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import { toast } from "sonner";
+import ProductImage from "../components/common/ProductImage";
+import { formatPrice } from "../utils/formatPrice";
 import API_BASE_URL from "../utils/api";
 
 const ProductDetails = () => {
@@ -12,6 +14,7 @@ const ProductDetails = () => {
   const [selectedSize, setSelectedSize] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   const navigate = useNavigate();
 
@@ -23,6 +26,9 @@ const ProductDetails = () => {
         const response = await fetch(
           `${API_BASE_URL}/api/products/${id}`,
         );
+        if (response.status === 404) {
+          throw new Error("NOT_FOUND");
+        }
         if (!response.ok) {
           throw new Error("Failed to fetch product");
         }
@@ -35,24 +41,40 @@ const ProductDetails = () => {
         setSelectedSize(data?.sizes?.[0] || "");
       } catch (err) {
         console.error(err);
-        setError("Could not load this jersey.");
+        setProduct(null);
+        setError(
+          err.message === "NOT_FOUND"
+            ? "This jersey could not be found. It may have been removed."
+            : err.name === "TimeoutError"
+              ? "The request timed out. Please check your connection and try again."
+              : "Could not load this jersey. Please try again.",
+        );
       } finally {
         setLoading(false);
       }
     };
 
     fetchProduct();
-  }, [id]);
+  }, [id, reloadKey]);
 
   const { addToCart } = useCart();
+  const outOfStock = typeof product?.stock === "number" && product.stock === 0;
 
   const handleCart = (product) => {
+    if (outOfStock) {
+      toast.error("This jersey is out of stock.");
+      return;
+    }
     const sizeToUse = selectedSize || product.sizes?.[0] || "";
     addToCart({ ...product, size: sizeToUse });
     toast.success(`Item Added to Cart ${sizeToUse ? `(Size: ${sizeToUse})` : ""}`);
   };
 
   const handleBuyNow = (product) => {
+    if (outOfStock) {
+      toast.error("This jersey is out of stock.");
+      return;
+    }
     const sizeToUse = selectedSize || product.sizes?.[0] || "";
     addToCart({ ...product, size: sizeToUse });
     navigate("/checkout");
@@ -80,15 +102,22 @@ const ProductDetails = () => {
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-300 border-t-black"></div>
           </div>
         ) : error ? (
-          <div className="py-20 text-center">
+          <div className="flex flex-col items-center gap-4 py-20 text-center">
             <p className="text-slate-500">{error}</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              className="inline-flex items-center gap-2 rounded-none border border-slate-300 bg-white px-5 py-2.5 text-xs font-bold uppercase tracking-[0.2em] text-slate-700 transition hover:border-black hover:text-black"
+            >
+              <RefreshCw size={14} /> Retry
+            </button>
           </div>
         ) : (
           product && (
             <div className="mt-8 grid gap-10 lg:grid-cols-[1.1fr_0.9fr]">
               <div className="space-y-4">
                 <div className="aspect-[4/5] w-full overflow-hidden rounded-3xl bg-slate-100">
-                  <img
+                  <ProductImage
                     src={selectedImage}
                     alt={product.name}
                     className="h-full w-full object-cover"
@@ -110,7 +139,7 @@ const ProductDetails = () => {
                             : "border-slate-200"
                         }`}
                       >
-                        <img
+                        <ProductImage
                           src={img}
                           alt={`${product.name} thumbnail`}
                           className="h-full w-full object-cover"
@@ -132,8 +161,23 @@ const ProductDetails = () => {
                 </div>
 
                 <div className="text-2xl font-bold text-slate-900">
-                  ₹ {product.price}
+                  {typeof product.price === "number" &&
+                  Number.isFinite(product.price)
+                    ? formatPrice(product.price)
+                    : "Price unavailable"}
                 </div>
+
+                {typeof product.stock === "number" && (
+                  <p
+                    className={`text-sm font-semibold ${
+                      product.stock === 0 ? "text-rose-600" : "text-slate-500"
+                    }`}
+                  >
+                    {product.stock === 0
+                      ? "Out of stock"
+                      : `${product.stock} left in stock`}
+                  </p>
+                )}
 
                 <div className="grid gap-3 text-sm text-slate-600">
                   <div className="flex items-center justify-between">
@@ -189,6 +233,7 @@ const ProductDetails = () => {
                   const daysAgo = Math.max(0, Math.floor((Date.now() - lastVerified.getTime()) / (1000 * 60 * 60 * 24)));
                   const isUnverified = daysAgo > 30;
                   const storeWhatsApp = import.meta.env.VITE_STORE_WHATSAPP || "";
+                  const hasStoreWhatsApp = Boolean(storeWhatsApp.trim());
 
                   return (
                     <>
@@ -205,14 +250,25 @@ const ProductDetails = () => {
 
                       <div className="flex flex-col flex-wrap gap-3">
                         {isUnverified ? (
-                          <a
-                            href={`https://wa.me/${storeWhatsApp}?text=${encodeURIComponent(`Hi, I would like to enquire if the ${product.name} (Price: ₹${product.price}${selectedSize ? `, Size: ${selectedSize}` : ""}) is still available?`)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full rounded-2xl bg-emerald-600 px-5 py-3.5 text-center text-sm font-semibold text-white shadow-lg shadow-emerald-200 transition hover:bg-emerald-700 flex items-center justify-center gap-2"
-                          >
-                            💬 Enquire Availability on WhatsApp
-                          </a>
+                          hasStoreWhatsApp ? (
+                            <a
+                              href={`https://wa.me/${storeWhatsApp}?text=${encodeURIComponent(`Hi, I would like to enquire if the ${product.name} (Price: ₹${product.price}${selectedSize ? `, Size: ${selectedSize}` : ""}) is still available?`)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full rounded-2xl bg-emerald-600 px-5 py-3.5 text-center text-sm font-semibold text-white shadow-lg shadow-emerald-200 transition hover:bg-emerald-700 flex items-center justify-center gap-2"
+                            >
+                              💬 Enquire Availability on WhatsApp
+                            </a>
+                          ) : (
+                            <div className="w-full rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-center text-sm font-semibold text-amber-800">
+                              Stock needs re-verification. Please contact the store
+                              before ordering.
+                            </div>
+                          )
+                        ) : outOfStock ? (
+                          <div className="w-full rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-center text-sm font-semibold text-rose-700">
+                            This jersey is currently out of stock.
+                          </div>
                         ) : (
                           <>
                             <button

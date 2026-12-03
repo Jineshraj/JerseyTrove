@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import ConfirmModal from "../components/admin/ConfirmModal";
+import ProductImage from "../components/common/ProductImage";
 import { toast } from "sonner";
 
 function CartItem({ item, onQty, onRemove }) {
@@ -11,7 +12,7 @@ function CartItem({ item, onQty, onRemove }) {
   return (
     <div className="flex flex-col gap-5 border-b border-slate-200 bg-white p-5 last:border-b-0 sm:flex-row sm:gap-6 sm:p-6">
       <div className="aspect-[4/5] w-full overflow-hidden rounded-2xl bg-slate-100 sm:w-40 sm:shrink-0">
-        <img
+        <ProductImage
           src={primaryImage}
           alt={item.name}
           className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
@@ -91,8 +92,6 @@ function CartItem({ item, onQty, onRemove }) {
 export default function CartPage() {
   const navigate = useNavigate();
   const { cartItems, updateQty, removeItem } = useCart();
-  const [promoOpen, setPromoOpen] = useState(false);
-  const [promoCode, setPromoCode] = useState("");
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
   const [pendingRemoveId, setPendingRemoveId] = useState(null);
 
@@ -101,8 +100,6 @@ export default function CartPage() {
     0,
   );
   const itemCount = cartItems.reduce((acc, i) => acc + (i.qty || 1), 0);
-  const estimatedShipping = subtotal > 0 ? 50 : 0;
-  const total = subtotal + estimatedShipping;
 
   const openRemoveConfirm = (itemId) => {
     setPendingRemoveId(itemId);
@@ -210,7 +207,7 @@ export default function CartPage() {
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                   <span>Shipping</span>
                   <span className="text-xs font-semibold text-slate-700">
-                    From ₹50 (by state at checkout)
+                    Calculated at checkout
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">
@@ -219,53 +216,6 @@ export default function CartPage() {
                     At checkout
                   </span>
                 </div>
-                <div className="flex items-center justify-between border-t border-slate-200 pt-5 text-sm font-semibold uppercase tracking-[0.15em] text-slate-900">
-                  <span>Total</span>
-                  <span className="text-lg font-bold">
-                    ₹{total.toLocaleString("en-IN")}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-6 border-t border-slate-200 pt-6">
-                <button
-                  onClick={() => setPromoOpen((p) => !p)}
-                  className="flex w-full items-center justify-between text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500 transition hover:text-slate-700"
-                >
-                  Add Promo Code
-                  <span
-                    className={`text-xs transition ${promoOpen ? "rotate-180" : "rotate-0"}`}
-                  >
-                    v
-                  </span>
-                </button>
-
-                {promoOpen && (
-                  <div className="mt-4 flex items-center gap-2 border-b border-slate-300 pb-2">
-                    <input
-                      type="text"
-                      value={promoCode}
-                      onChange={(e) =>
-                        setPromoCode(e.target.value.toUpperCase())
-                      }
-                      placeholder="ENTER CODE"
-                      className="flex-1 bg-transparent text-xs font-semibold uppercase tracking-[0.15em] text-slate-900 outline-none placeholder:text-slate-300"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!promoCode.trim()) {
-                          toast.error("Please enter a promo code");
-                        } else {
-                          toast.info(`Promo code '${promoCode}' is currently invalid or expired.`);
-                        }
-                      }}
-                      className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600 hover:text-black transition"
-                    >
-                      Apply
-                    </button>
-                  </div>
-                )}
               </div>
 
               <button
@@ -276,14 +226,6 @@ export default function CartPage() {
                 Proceed to Checkout
               </button>
 
-              {shipping > 0 && (
-                <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                    Add Rs {freeShipGap.toLocaleString("en-IN")} more for
-                    complimentary shipping.
-                  </p>
-                </div>
-              )}
             </div>
 
             <div className="mt-4 grid grid-cols-3 overflow-hidden rounded-3xl border border-slate-200 bg-white">

@@ -19,6 +19,7 @@ import Checkout from "../pages/Checkout";
 import Orders from "../pages/Orders";
 import Favourites from "../pages/Favourites";
 import Profile from "../pages/Profile";
+import NotFound from "../pages/NotFound";
 
 const AppRoutes = () => {
   return (
@@ -41,6 +42,8 @@ const AppRoutes = () => {
           <Route path="/favourite" element={<Favourites />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
+
+        <Route path="*" element={<NotFound />} />
       </Route>
 
       {/* Auth routes */}

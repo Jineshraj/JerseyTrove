@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 // Shared filter + sort logic for product lists
@@ -26,30 +26,27 @@ const useProductFilters = () => {
 
   const [sortBy, setSortBy] = useState("");
 
-  // Sync state if URL query parameters change
-  useEffect(() => {
-    const fitVal = searchParams.get("fitType");
-    const collarVal = searchParams.get("collarType");
-    const qualityVal = searchParams.get("quality");
-    const catVal = searchParams.get("category");
-    const teamVal = searchParams.get("team") || searchParams.get("search");
+  // Adjust selections when the URL query string changes (e.g. footer links).
+  // Done during render instead of an effect to avoid a cascading render.
+  const searchKey = searchParams.toString();
+  const [prevSearchKey, setPrevSearchKey] = useState(searchKey);
 
+  if (searchKey !== prevSearchKey) {
+    setPrevSearchKey(searchKey);
     setFilters({
-      fitType: fitVal ? [fitVal] : [],
-      collarType: collarVal ? [collarVal] : [],
-      quality: qualityVal ? [qualityVal] : [],
+      fitType: searchParams.get("fitType")
+        ? [searchParams.get("fitType")]
+        : [],
+      collarType: searchParams.get("collarType")
+        ? [searchParams.get("collarType")]
+        : [],
+      quality: searchParams.get("quality")
+        ? [searchParams.get("quality")]
+        : [],
     });
-
-    if (catVal) {
-      setCategory(catVal);
-    }
-
-    if (teamVal) {
-      setTeamSearch(teamVal);
-    } else {
-      setTeamSearch("");
-    }
-  }, [searchParams]);
+    setCategory(searchParams.get("category") || "");
+    setTeamSearch(searchParams.get("team") || searchParams.get("search") || "");
+  }
 
   // Toggle a single filter value in a group
   const toggleFilter = (group, value) => {
@@ -126,10 +123,7 @@ const useProductFilters = () => {
     return result;
   };
 
-  // For memoized lists if needed by caller
-  const useFilteredProducts = (products) =>
-    useMemo(() => applyFilters(products), [products, filters, category, teamSearch, sortBy]);
-
+  // Shared filter state + helpers
   return {
     filters,
     category,
@@ -141,7 +135,6 @@ const useProductFilters = () => {
     toggleFilter,
     clearFilters,
     applyFilters,
-    useFilteredProducts,
   };
 };
 

@@ -2,7 +2,8 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { Heart } from "lucide-react";
 import { formatPrice } from "../../utils/formatPrice.js";
-import { useWishlist } from "../../context/WishlistContext";
+import { useWishlist } from "../../context/wishlist";
+import ProductImage from "../../components/common/ProductImage";
 
 const ProductCard = ({
   product,
@@ -25,7 +26,7 @@ const ProductCard = ({
         {/* Image Container */}
         <div className={`relative ${imageHeightClassName}`}>
           {/* Main Image */}
-          <img
+          <ProductImage
             src={product.image}
             alt={product.name}
             className="absolute inset-0 h-full w-full object-cover opacity-100 transition-opacity duration-300 group-hover:opacity-0"
@@ -34,13 +35,19 @@ const ProductCard = ({
           />
 
           {/* Hover Image */}
-          <img
+          <ProductImage
             src={product.hoverImage || product.image}
             alt={`${product.name} alternate view`}
             className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300 group-hover:opacity-100"
             loading="lazy"
             decoding="async"
           />
+
+          {product.stock === 0 && (
+            <span className="absolute left-3 top-3 z-10 rounded-full bg-slate-900/90 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
+              Out of stock
+            </span>
+          )}
         </div>
 
         {/* Product Info Container */}
@@ -78,7 +85,9 @@ const ProductCard = ({
               isDark ? "text-white" : "text-gray-900"
             }`}
           >
-            {formatPrice(product.price)}
+            {typeof product.price === "number" && Number.isFinite(product.price)
+              ? formatPrice(product.price)
+              : "Price unavailable"}
           </p>
         </div>
       </Link>
@@ -86,7 +95,11 @@ const ProductCard = ({
       {/* Heart / Favourite Toggle Button */}
       <button
         onClick={handleWishlistClick}
-        aria-label="Add to favourites"
+        aria-label={
+          wishlisted
+            ? `Remove ${product.name} from favourites`
+            : `Add ${product.name} to favourites`
+        }
         className={`absolute top-3 right-3 z-10 p-2 rounded-full backdrop-blur-md transition-all duration-300 ${
           wishlisted
             ? "bg-rose-500 text-white shadow-md scale-110"

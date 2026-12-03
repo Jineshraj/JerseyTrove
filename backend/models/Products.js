@@ -13,6 +13,11 @@ const productSchema = new mongoose.Schema(
     price: {
       type: Number,
       required: true,
+      min: 0,
+    },
+    stock: {
+      type: Number,
+      default: null, // null = untracked inventory
     },
     quality: {
       type: String,

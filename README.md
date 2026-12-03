@@ -17,8 +17,9 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
   - Live order polling with Web Audio chime alerts when new orders arrive.
   - Interactive status verification controls (`[ Accept Order ]` / `[ Reject Order ]`).
 - **Telegram Admin Bot Automation**:
-  - Instantly dispatches markdown order summaries to the owner's Telegram chat with full customer address, item sizes, and payment breakdown.
+  - Instantly dispatches HTML-escaped order summaries to the owner's Telegram chat with full customer address, item sizes, and payment breakdown.
   - Interactive Telegram inline buttons (`[ ✅ Accept Order ]` / `[ ❌ Reject Order ]`) that update MongoDB order status directly from Telegram!
+  - `/start` only replies to configured admin chat IDs, never exposing the bot to customers.
 
 ### 🤖 Multimodal Gemini AI & Telegram Product Ingestion
 - Upload single photos or multi-image albums with captions directly to your Telegram Admin Bot.
@@ -44,10 +45,25 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
 - **Dark-Mode Retro Vault**: Dedicated dark-themed horizontal scroll section for vintage and classic reissues.
 
 ### 🔒 Auth & Admin Access
-- **MongoDB Atlas Auth**: User registration and login using `bcryptjs` password hashing and 30-day `JWT` tokens.
-- **Admin access**: The `/admin` area is limited to emails listed in `ADMIN_EMAILS` in `backend/.env`.
+- **MongoDB Atlas Auth**: User registration and login using `bcryptjs` password hashing and 7-day `JWT` tokens signed with HS256.
+- **Password policy**: 8–72 characters with a shared common-password blocklist on registration, reset, and the protected change-password endpoint.
+- **Anti-enumeration registration**: new and existing emails receive the same tokenless response; the client sends the user to sign in afterwards.
+- **Admin access**: the `/admin` area is limited to emails listed in `ADMIN_EMAILS` in `backend/.env`, and the route re-verifies the session against `GET /api/users/me` instead of trusting localStorage.
 - **Protected Route Guards**: Blocks unauthenticated or non-admin URL access with automatic redirect to `/login`.
 - **Self-Service Password Reset**: Dedicated `/forgot-password` flow to update password hashes in MongoDB.
+
+### 🛡️ Reliability & Hardening
+- API requests, pincode lookups, order quotes, and UPI configuration fail after 10 seconds with a retryable timeout message.
+- Products, customer orders, and admin order queues have distinct loading, 401, error-with-retry, and empty states.
+- Product images fall back to a bundled placeholder when a URL is missing or broken.
+- Archived products (not verified in 60 days) are hidden from public list and detail endpoints; only authenticated admins can request `includeArchived=true`.
+- Customer order history is paginated so large accounts never hide older orders.
+- Backend tests cover auth, shipping, order state transitions, stock reservation, and input validation; frontend tests cover the app shell and local QR generation.
+
+### 📚 Documentation
+- Deployment and environment setup: `DEPLOY.md`
+- Manual UPI verification and reconciliation runbook: `OPS.md`
+- CI runs frontend lint/tests/build and backend tests on Node 22.
 
 ### 📦 Customer Account Hub
 - **My Orders (`/orders`)**: Real-time order tracking stepper (*Verification in Progress (3-5 mins)* ➔ *Confirmed & Packing* ➔ *Shipped*).
@@ -71,7 +87,7 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
 - **Database**: MongoDB Atlas, Mongoose ODM
 - **Telegram Framework**: Telegraf v4
 - **AI Engine**: Google Gemini AI (`@google/genai` SDK)
-- **Media Storage**: Cloudinary SDK
+- **Media Storage**: Cloudinary (direct REST `fetch` + unsigned preset; no Cloudinary SDK)
 - **Security**: Bcryptjs, JsonWebToken (JWT)
 
 ---
@@ -81,43 +97,53 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
 ```text
 JERSEY TROVE WEB/
 ├── backend/
+│   ├── middleware/            # JWT protect/adminOnly/optionalAuth & rate limiters
 │   ├── models/
 │   │   ├── User.js            # MongoDB User Schema (Bcrypt, JWT)
 │   │   ├── Products.js        # Jersey Product Schema
 │   │   └── Orders.js          # Customer Order & Verification Schema
 │   ├── routes/
-│   │   ├── user.route.js      # Auth (Register, Login, Reset Password)
+│   │   ├── user.route.js      # Auth (Register, Login, Reset & Change Password)
 │   │   ├── product.route.js   # Product Catalog & 60-Day Archiving
-│   │   └── order.route.js     # Order Placement & Status Updates
+│   │   └── order.route.js     # Quotes, Order Placement, Confirm & Status Machine
+│   ├── scripts/               # Stale admin cleanup, image migration & seeding
 │   ├── services/
-│   │   ├── cloudinary.service.js  # Cloudinary Media Upload
+│   │   ├── cloudinary.service.js  # Cloudinary REST Media Upload
+│   │   ├── mailer.service.js      # SMTP Password-Reset Mailer
+│   │   ├── stock.service.js       # Atomic Stock Decrement & Rollback
 │   │   ├── textParser.service.js  # Multimodal Gemini AI Extractor
 │   │   └── telegram.service.js    # Telegram Bot Ingestion & Order Alerts
+│   ├── tests/                 # Node test runner suites (auth, pricing, stock, status)
+│   ├── utils/                 # JSON logger, order status machine & validation
 │   └── index.js               # Express Server & DB Initialization
 │
 └── frontend/
+    ├── scripts/               # Production build env guard (check-env.mjs)
     ├── src/
     │   ├── components/
-    │   │   ├── checkout/      # UpiPaymentModal (QR & Deep-Link)
+    │   │   ├── common/        # ErrorBoundary, ProductImage, InputField
+    │   │   ├── checkout/      # UpiPaymentModal (Local Qraft QR & Deep-Link)
     │   │   ├── layout/        # Navbar, Footer, Layout Wrapper
     │   │   └── admin/         # AdminOrdersSection, JerseyList, FormModal
     │   ├── context/
     │   │   ├── AuthContext.jsx     # Global Authentication State
-    │   │   ├── CartContext.jsx     # Size-Aware Cart (ID + Size)
+    │   │   ├── CartContext.jsx     # Size-Aware Cart (ID + Size + Stock Cap)
     │   │   └── WishlistContext.jsx # Saved Favourites State
     │   ├── pages/
     │   │   ├── Home.jsx           # Editorial Landing Page
     │   │   ├── All.jsx            # Product Catalog & Dynamic Filters
-    │   │   ├── Checkout.jsx       # Structured Address & Location Shipping
+    │   │   ├── Checkout.jsx       # Structured Address & Quote Shipping
     │   │   ├── Orders.jsx         # Live Customer Order Status
-    │   │   ├── Favourites.jsx      # Wishlist Page
+    │   │   ├── Favourites.jsx     # Wishlist Page
     │   │   ├── Profile.jsx        # Account Settings Dashboard
     │   │   ├── Admin.jsx          # Web Admin Order Verification Dashboard
+    │   │   ├── NotFound.jsx       # 404 Catch-All Route
     │   │   └── Login.jsx / Signup.jsx / ForgotPassword.jsx
-    │   └── routes/
-    │       ├── AppRoutes.jsx      # Router Definitions
-    │       ├── ProtectedRoutes.jsx # Customer Route Guard
-    │       └── AdminRoute.jsx     # Admin Route Guard
+    │   ├── routes/
+    │   │   ├── AppRoutes.jsx      # Router Definitions
+    │   │   ├── ProtectedRoutes.jsx # Customer Route Guard
+    │   │   └── AdminRoute.jsx     # Server-Verified Admin Route Guard
+    │   └── test/              # Vitest + Testing Library smoke tests
     └── package.json
 ```
 
@@ -144,8 +170,23 @@ CLOUDINARY_UPLOAD_PRESET=<your-upload-preset>
 TELEGRAM_BOT_TOKEN=<your-bot-token-from-botfather>
 TELEGRAM_ADMIN_CHAT_ID=<your-chat-id>
 
-# UPI payment IDs (comma-separated)
+# UPI payment VPAs (comma-separated). Required — backend refuses to start without one.
 ADMIN_UPI_IDS=<your-upi-id>
+# Legacy single-VPA variable, used only when ADMIN_UPI_IDS is unset.
+# ADMIN_UPI_ID=<your-upi-id>
+
+# Set to 1 ONLY behind Railway/Render (one trusted proxy); leave unset for local dev.
+# TRUST_PROXY=1
+
+# SMTP — password-reset email delivery (use a Gmail app password, not the account password)
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=<your-store-gmail>
+SMTP_PASS=<your-gmail-app-password>
+SMTP_FROM=JerseyTrove <your-store-gmail>
+
+# production enables generic 500s and hides validation details
+NODE_ENV=development
 
 # CORS — set to your deployed frontend URL
 CORS_ORIGIN=http://localhost:5173
@@ -154,31 +195,60 @@ CORS_ORIGIN=http://localhost:5173
 GEMINI_API_KEY=<your-gemini-api-key>
 ```
 
+Frontend (`frontend/.env`):
+
+```env
+# Backend API URL
+VITE_API_URL=http://localhost:5000
+
+# Cloudinary — required for admin uploads (no in-code fallbacks)
+VITE_CLOUDINARY_CLOUD_NAME=<your-cloud-name>
+VITE_CLOUDINARY_UPLOAD_PRESET=<your-upload-preset>
+
+# Store WhatsApp number with country code.
+# Required for the unverified-stock "Enquire on WhatsApp" CTA.
+VITE_STORE_WHATSAPP=<digits-only-number>
+```
+
+For the complete production checklist, environment requirements, and the
+single-instance Telegram note, see `DEPLOY.md`.
+
 ---
 
 ## 🚀 Running the Project Locally
 
-### 1. Start the Backend Server
-```bash
-cd backend
-npm install
-npm run dev
-```
-*Backend will start on `http://localhost:5000` and automatically initialize MongoDB Atlas & Telegram Bot.*
+Requires **Node `>=22.12.0`** (see `.nvmrc`).
 
-### 2. Start the Frontend Application
 ```bash
-cd frontend
-npm install
-npm run dev
-```
-*Frontend will run locally on `http://localhost:5173`.*
+# Install both apps
+npm run install:all
 
-### 3. Build for Production
-```bash
-cd frontend
-npm run build
+# Start the backend (http://localhost:5000)
+npm run dev:backend
+
+# In another terminal, start the frontend (http://localhost:5173)
+npm run dev:frontend
 ```
+
+### Verification commands
+
+```bash
+npm run test:backend     # node --test (30 tests)
+npm run test:frontend    # Vitest
+npm run lint:frontend    # ESLint, must be 0 errors / 0 warnings
+npm run verify           # lint + frontend tests + backend tests
+```
+
+A production frontend build requires a non-localhost `VITE_API_URL`:
+
+```powershell
+$env:VITE_API_URL="https://api.example.com"; npm run build:frontend
+```
+
+`npm run dev:frontend` is not affected by the prebuild environment check.
+
+See `DEPLOY.md` for Vercel/Railway deployment and `OPS.md` for the manual UPI
+runbook, refunds, guest-order email matching, and reconciliation.
 
 ---
 

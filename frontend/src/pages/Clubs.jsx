@@ -142,6 +142,7 @@ const Clubs = () => {
                       id: jersey._id || jersey.id,
                       name: jersey.name,
                       price: jersey.price,
+                      stock: jersey.stock,
                       image:
                         jersey.images?.[0] || jersey.imageUrl || jersey.image,
                       hoverImage: jersey.hoverImage,

@@ -4,8 +4,22 @@ import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import protect from "../middleware/protect.js";
+import { sendResetEmail } from "../services/mailer.service.js";
+import { logger } from "../utils/logger.js";
+import {
+  loginLimiter,
+  forgotPasswordLimiter,
+  resetPasswordLimiter,
+} from "../middleware/rateLimiter.js";
+import { validatePassword } from "../utils/validation.js";
 
 const router = express.Router();
+
+const RESET_SUCCESS_MESSAGE =
+  "If an account with that email exists, a reset token has been sent to it.";
+
+const REGISTER_SUCCESS_MESSAGE =
+  "If registration was successful, please sign in with your email and password.";
 
 // Helper function to check if email is strictly in ADMIN_EMAILS env variable
 const isEmailAdmin = (email) => {
@@ -29,20 +43,22 @@ router.post("/register", async (req, res) => {
         .json({ success: false, message: "Please fill all fields" });
     }
 
-    if (password.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: "Password must be at least 6 characters long",
-      });
+    const passwordCheck = validatePassword(password);
+    if (!passwordCheck.ok) {
+      return res
+        .status(400)
+        .json({ success: false, message: passwordCheck.message });
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
 
     const userCheck = await User.findOne({ email: cleanEmail });
     if (userCheck) {
-      return res
-        .status(400)
-        .json({ success: false, message: "This email is already registered" });
+      // Do not reveal whether the email exists, and never log the caller in.
+      return res.status(200).json({
+        success: true,
+        message: REGISTER_SUCCESS_MESSAGE,
+      });
     }
 
     // Hash password with bcrypt
@@ -59,39 +75,25 @@ router.post("/register", async (req, res) => {
 
     await newUser.save();
 
-    if (!process.env.JWT_SECRET) {
-      throw new Error("JWT_SECRET is not configured");
-    }
-
-    // Sign JWT token
-    const token = jwt.sign({ userId: newUser._id }, process.env.JWT_SECRET, {
-      expiresIn: "30d",
-    });
-
-    return res.status(201).json({
+    return res.status(200).json({
       success: true,
-      message: "New user created successfully!",
-      user: {
-        _id: newUser._id,
-        name: newUser.name,
-        email: newUser.email,
-        isAdmin: newUser.isAdmin,
-      },
-      token: token,
+      message: REGISTER_SUCCESS_MESSAGE,
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res
-        .status(400)
-        .json({ success: false, message: "This email is already registered" });
+      // Duplicate-key races must look identical to the existing-email path.
+      return res.status(200).json({
+        success: true,
+        message: REGISTER_SUCCESS_MESSAGE,
+      });
     }
-    console.error("Registration error:", error.message);
+    logger.error("Registration error", { error: error.message });
     return res.status(500).json({ success: false, message: "Server Error" });
   }
 });
 
 // POST route to LOGIN existing users
-router.post("/login", async (req, res) => {
+router.post("/login", loginLimiter, async (req, res) => {
   const { email, password } = req.body;
 
   try {
@@ -118,10 +120,13 @@ router.post("/login", async (req, res) => {
         .json({ success: false, message: "Invalid credentials" });
     }
 
-    // Sync admin status strictly from ADMIN_EMAILS allowlist
+    // Sync admin status strictly from ADMIN_EMAILS allowlist (both directions)
     const shouldBeAdmin = isEmailAdmin(user.email);
     if (shouldBeAdmin && !user.isAdmin) {
       user.isAdmin = true;
+      await user.save();
+    } else if (!shouldBeAdmin && user.isAdmin) {
+      user.isAdmin = false;
       await user.save();
     }
 
@@ -131,7 +136,7 @@ router.post("/login", async (req, res) => {
 
     // Sign JWT token
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, {
-      expiresIn: "30d",
+      expiresIn: "7d",
     });
 
     return res.status(200).json({
@@ -146,13 +151,13 @@ router.post("/login", async (req, res) => {
       token,
     });
   } catch (error) {
-    console.error("Login error:", error.message);
+    logger.error("Login error", { error: error.message });
     return res.status(500).json({ success: false, message: "Server Error" });
   }
 });
 
 // POST route to request password reset token
-router.post("/forgot-password", async (req, res) => {
+router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
   const { email } = req.body;
 
   try {
@@ -169,7 +174,7 @@ router.post("/forgot-password", async (req, res) => {
     if (!user) {
       return res.status(200).json({
         success: true,
-        message: "If an account with that email exists, reset instructions have been generated.",
+        message: RESET_SUCCESS_MESSAGE,
       });
     }
 
@@ -181,21 +186,20 @@ router.post("/forgot-password", async (req, res) => {
     user.resetPasswordExpires = Date.now() + 15 * 60 * 1000; // 15 minutes expiry
     await user.save();
 
-    console.log(`[PASSWORD RESET] Token generated for ${user.email}: ${rawResetToken}`);
+    await sendResetEmail(user.email, rawResetToken);
 
     return res.status(200).json({
       success: true,
-      message: "Password reset token generated. Valid for 15 minutes.",
-      resetToken: rawResetToken, // Returned for dev/in-app flow when no SMTP mailer is attached
+      message: RESET_SUCCESS_MESSAGE,
     });
   } catch (error) {
-    console.error("Forgot password error:", error.message);
+    logger.error("Forgot password error", { error: error.message });
     return res.status(500).json({ success: false, message: "Server Error" });
   }
 });
 
 // POST route to RESET user password with verified token
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
   const { token, newPassword } = req.body;
 
   try {
@@ -206,11 +210,11 @@ router.post("/reset-password", async (req, res) => {
       });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: "Password must be at least 6 characters long",
-      });
+    const passwordCheck = validatePassword(newPassword);
+    if (!passwordCheck.ok) {
+      return res
+        .status(400)
+        .json({ success: false, message: passwordCheck.message });
     }
 
     const hashedToken = crypto.createHash("sha256").update(String(token).trim()).digest("hex");
@@ -239,7 +243,53 @@ router.post("/reset-password", async (req, res) => {
       message: "Password updated successfully! Please sign in with your new password.",
     });
   } catch (error) {
-    console.error("Reset password error:", error.message);
+    logger.error("Reset password error", { error: error.message });
+    return res.status(500).json({ success: false, message: "Server Error" });
+  }
+});
+
+// POST route to change an authenticated user's password
+router.post("/change-password", protect, loginLimiter, async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+
+  try {
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Current password and new password are required",
+      });
+    }
+
+    const passwordCheck = validatePassword(newPassword);
+    if (!passwordCheck.ok) {
+      return res
+        .status(400)
+        .json({ success: false, message: passwordCheck.message });
+    }
+
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password);
+    if (!isMatch) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Current password is incorrect" });
+    }
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Password updated successfully",
+    });
+  } catch (error) {
+    logger.error("Change password error", { error: error.message });
     return res.status(500).json({ success: false, message: "Server Error" });
   }
 });

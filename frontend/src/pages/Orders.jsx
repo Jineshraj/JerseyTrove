@@ -1,35 +1,79 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Package, Clock, CheckCircle2, Truck, ArrowRight, RefreshCw, XCircle } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
+import ProductImage from "../components/common/ProductImage";
+import { useAuth } from "../context/auth";
 import { apiFetch } from "../utils/api";
+import { formatPrice } from "../utils/formatPrice";
+
+const PAGE_SIZE = 20;
+
+const formatAmount = (value) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? formatPrice(value)
+    : "—";
 
 const Orders = () => {
   const { user } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const [authError, setAuthError] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (pageNum = 1, { append = false } = {}) => {
     try {
-      setLoading(true);
-      const res = await apiFetch(`/api/orders`);
-      if (res.ok) {
-        const payload = await res.json();
-        const items = payload.orders || payload.data || [];
-        setOrders(Array.isArray(items) ? items : []);
+      if (append) {
+        setLoadingMore(true);
       } else {
-        setOrders([]);
+        setLoading(true);
       }
+      setError("");
+      setAuthError(false);
+
+      const res = await apiFetch(
+        `/api/orders?page=${pageNum}&limit=${PAGE_SIZE}`,
+      );
+
+      if (res.status === 401) {
+        setAuthError(true);
+        setOrders([]);
+        setHasMore(false);
+        return;
+      }
+
+      if (!res.ok) {
+        throw new Error("Failed to fetch orders");
+      }
+
+      const payload = await res.json();
+      const items = payload.orders || payload.data || [];
+      const nextOrders = Array.isArray(items) ? items : [];
+
+      setOrders((prev) => (append ? [...prev, ...nextOrders] : nextOrders));
+      setPage(pageNum);
+      setHasMore(
+        Number.isFinite(Number(payload.totalPages)) &&
+          pageNum < Number(payload.totalPages),
+      );
     } catch (err) {
       console.error("Fetch orders error:", err);
-      setOrders([]);
+      setError(
+        err.name === "TimeoutError"
+          ? "The request timed out. Please check your connection and try again."
+          : "We couldn't load your orders. Please try again.",
+      );
+      if (!append) setOrders([]);
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
   useEffect(() => {
-    fetchOrders();
+    fetchOrders(1);
   }, [user]);
 
   const getStatusBadge = (status) => {
@@ -55,6 +99,13 @@ const Orders = () => {
         </span>
       );
     }
+    if (s === "AWAITING_PAYMENT") {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-500/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-600 border border-slate-500/20">
+          <Clock size={13} /> Awaiting payment
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-600 border border-amber-500/20">
         <Clock size={13} /> Verification in Progress (3-5 mins)
@@ -76,7 +127,7 @@ const Orders = () => {
             </h1>
           </div>
           <button
-            onClick={fetchOrders}
+            onClick={() => fetchOrders(1)}
             className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100"
           >
             <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
@@ -85,9 +136,38 @@ const Orders = () => {
         </div>
 
         {/* Orders Content */}
-        {loading ? (
+        {authError ? (
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-12 text-center shadow-sm">
+            <h3 className="text-lg font-bold text-slate-900">
+              Please sign in to view your orders
+            </h3>
+            <p className="mt-2 text-sm text-slate-500">
+              Your session may have expired.
+            </p>
+            <Link
+              to="/login"
+              className="mt-6 inline-flex items-center gap-2 rounded-none bg-black px-6 py-3 text-xs font-bold uppercase tracking-widest text-white transition hover:bg-slate-800"
+            >
+              Sign In
+            </Link>
+          </div>
+        ) : loading ? (
           <div className="flex h-64 items-center justify-center">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-300 border-t-black"></div>
+          </div>
+        ) : error ? (
+          <div className="rounded-3xl border border-rose-200 bg-white p-12 text-center shadow-sm">
+            <h3 className="text-lg font-bold text-slate-900">
+              Could not load orders
+            </h3>
+            <p className="mt-2 text-sm text-slate-500">{error}</p>
+            <button
+              type="button"
+              onClick={() => fetchOrders(1)}
+              className="mt-6 inline-flex items-center gap-2 rounded-none border border-slate-300 bg-white px-6 py-3 text-xs font-bold uppercase tracking-widest text-slate-700 transition hover:border-black hover:text-black"
+            >
+              <RefreshCw size={14} /> Retry
+            </button>
           </div>
         ) : orders.length === 0 ? (
           <div className="rounded-3xl border border-slate-200/80 bg-white p-12 text-center shadow-sm">
@@ -153,17 +233,11 @@ const Orders = () => {
                     {(order.items || []).map((item, idx) => (
                       <div key={idx} className="flex items-center gap-4 py-3">
                         <div className="h-16 w-14 rounded-xl bg-slate-100 overflow-hidden shrink-0">
-                          {item.image ? (
-                            <img
-                              src={item.image}
-                              alt={item.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="h-full w-full flex items-center justify-center text-slate-300">
-                              <Package size={20} />
-                            </div>
-                          )}
+                          <ProductImage
+                            src={item.image}
+                            alt={item.name}
+                            className="h-full w-full object-cover"
+                          />
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold text-slate-900 truncate">
@@ -174,7 +248,7 @@ const Orders = () => {
                           </p>
                         </div>
                         <p className="text-sm font-bold text-slate-900 shrink-0">
-                          ₹{item.price || 399}
+                          {formatAmount(item.price)}
                         </p>
                       </div>
                     ))}
@@ -193,12 +267,28 @@ const Orders = () => {
                     </div>
                     <div className="text-right">
                       <span className="text-slate-400 uppercase tracking-wider font-semibold">Total Paid: </span>
-                      <span className="text-base font-black text-slate-900">₹{(order.totalAmount || order.subtotal || 399).toLocaleString("en-IN")}</span>
+                      <span className="text-base font-black text-slate-900">
+                        {formatAmount(order.totalAmount ?? order.subtotal)}
+                      </span>
                     </div>
                   </div>
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {!authError && !loading && !error && hasMore && (
+          <div className="mt-6 flex justify-center">
+            <button
+              type="button"
+              onClick={() => fetchOrders(page + 1, { append: true })}
+              disabled={loadingMore}
+              className="inline-flex items-center gap-2 rounded-none border border-slate-300 bg-white px-6 py-3 text-xs font-bold uppercase tracking-widest text-slate-700 transition hover:border-black hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={loadingMore ? "animate-spin" : ""} />
+              {loadingMore ? "Loading…" : "Load More Orders"}
+            </button>
           </div>
         )}
       </div>

@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 import Product from "../models/Products.js";
+import { logger } from "../utils/logger.js";
 
 dotenv.config();
 
@@ -143,9 +144,9 @@ const run = async () => {
       });
       count++;
     }
-    console.log(`Seeded / updated ${count} products.`);
+    logger.info("Product seed complete", { count });
   } catch (error) {
-    console.error("Seed failed:", error.message);
+    logger.error("Seed failed", { error: error.message });
     process.exitCode = 1;
   } finally {
     await mongoose.disconnect();

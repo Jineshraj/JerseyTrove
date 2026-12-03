@@ -6,17 +6,20 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth";
 import API_BASE_URL from "../utils/api";
 
 const signupSchema = z.object({
   name: z.string().min(2, "Name must contain at least 2 characters"),
   email: z.string().email("Invalid Email address"),
-  password: z.string().min(6, "Password must contain at least 6 characters"),
+  password: z
+    .string()
+    .min(8, "Password must contain at least 8 characters")
+    .max(72, "Password must be 72 characters or fewer"),
 });
 
 const Signup = () => {
-  const { login, user } = useAuth();
+  const { user } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
 
@@ -51,18 +54,11 @@ const Signup = () => {
         return;
       }
 
-      const authData = {
-        isLoggedIn: true,
-        email: result.user.email,
-        name: result.user.name,
-        id: result.user._id,
-        isAdmin: Boolean(result.user.isAdmin),
-        token: result.token,
-      };
-
-      login(authData);
-      toast.success(`Account created! Welcome to JerseyTrove, ${result.user.name}!`);
-      navigate("/", { replace: true });
+      toast.success(
+        result.message ||
+          "If registration was successful, please sign in with your email and password.",
+      );
+      navigate("/login", { replace: true });
     } catch (err) {
       console.error("Registration error:", err);
       toast.error("Network error. Please check server connection.");

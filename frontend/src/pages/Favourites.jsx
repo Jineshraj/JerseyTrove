@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Heart, ArrowRight } from "lucide-react";
-import { useWishlist } from "../context/WishlistContext";
+import { useWishlist } from "../context/wishlist";
 import ProductCard from "../features/product/ProductCard";
 
 const Favourites = () => {
@@ -47,6 +47,7 @@ const Favourites = () => {
                   id: jersey._id || jersey.id,
                   name: jersey.name,
                   price: jersey.price,
+                  stock: jersey.stock,
                   image: jersey.images?.[0] || jersey.imageUrl || jersey.image,
                   hoverImage: jersey.hoverImage,
                   collarType: jersey.collarType,

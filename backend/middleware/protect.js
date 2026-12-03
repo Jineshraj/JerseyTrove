@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { logger } from "../utils/logger.js";
 
 /**
  * Middleware to verify JWT authentication token
@@ -19,14 +20,14 @@ export const protect = async (req, res, next) => {
     }
 
     if (!process.env.JWT_SECRET) {
-      console.error("FATAL: JWT_SECRET environment variable is not configured.");
+      logger.error("FATAL: JWT_SECRET environment variable is not configured.");
       return res.status(500).json({
         success: false,
         message: "Server authentication configuration error",
       });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
     const user = await User.findById(decoded.userId).select("-password");
 
     if (!user) {
@@ -71,7 +72,7 @@ export const optionalAuth = async (req, res, next) => {
       : null;
 
     if (token && process.env.JWT_SECRET) {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
       const user = await User.findById(decoded.userId).select("-password");
       if (user) {
         req.userId = user._id;

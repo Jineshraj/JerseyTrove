@@ -1,4 +1,14 @@
 import { GoogleGenAI } from "@google/genai";
+import { logger } from "../utils/logger.js";
+
+const normalizePrice = (value) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    logger.warn("Invalid parsed price; falling back to 399", { value });
+    return 399;
+  }
+  return parsed;
+};
 
 /**
  * Strips emojis and special symbols from string names/teams
@@ -31,6 +41,7 @@ export const parseJerseyTextWithRegex = (text) => {
   if (priceMatch && priceMatch[1]) {
     price = parseInt(priceMatch[1], 10);
   }
+  price = normalizePrice(price);
 
   // Extract Quality (Default: Sublimation)
   let quality = "Sublimation";
@@ -198,7 +209,7 @@ Text Description:
         return {
           name: stripEmojis(parsed.name) || "Football Jersey",
           team: stripEmojis(parsed.team) || "Football Club",
-          price: Number(parsed.price) || 399,
+          price: normalizePrice(parsed.price),
           quality: validQualities.includes(parsed.quality) ? parsed.quality : "Sublimation",
           collarType: validCollars.includes(parsed.collarType) ? parsed.collarType : "Round Neck",
           fitType: validFits.includes(parsed.fitType) ? parsed.fitType : "Normal",
@@ -211,7 +222,10 @@ Text Description:
           description: stripEmojis(parsed.description) || cleanInputText,
         };
       } catch (err) {
-        console.warn(`⚠️ Gemini AI model ${modelName} failed/unavailable:`, err.message);
+        logger.warn("Gemini AI model failed/unavailable", {
+          model: modelName,
+          error: err.message,
+        });
       }
     }
   }

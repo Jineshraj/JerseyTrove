@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Search, ShoppingCart, Menu, X, UserRoundX } from "lucide-react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/auth";
 import NavUserDropdown from "./NavUserDropdown";
 import { useCart } from "../../context/CartContext";
 import API_BASE_URL from "../../utils/api";
@@ -293,9 +293,6 @@ const Navbar = () => {
                           ₹{product.price}
                         </p>
                       </button>
-                          ₹{product.price || 399}
-                        </p>
-                      </div>
                     );
                   })}
                 </div>

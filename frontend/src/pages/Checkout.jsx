@@ -1,10 +1,11 @@
 import { Link, useNavigate } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import InputField from "../components/common/InputField";
+import ProductImage from "../components/common/ProductImage";
 import { useCart } from "../context/CartContext";
 import UpiPaymentModal from "../components/checkout/UpiPaymentModal";
-import API_BASE_URL, { apiFetch } from "../utils/api";
+import { apiFetch } from "../utils/api";
 
 const INDIAN_STATES = [
   "Andaman and Nicobar Islands",
@@ -45,36 +46,27 @@ const INDIAN_STATES = [
   "West Bengal"
 ];
 
-/**
- * Dynamic shipping rate calculator based on state location:
- * - Kerala: ₹50
- * - Tamil Nadu: ₹60
- * - Karnataka, Andhra Pradesh, Telangana: ₹70
- * - Elsewhere in India: ₹80
- */
-export const calculateShippingFee = (stateName) => {
-  if (!stateName) return 50;
+const createClientOrderId = () =>
+  `JT-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
-  const norm = stateName.trim().toLowerCase();
+const buildOrderItems = (cartItems) =>
+  cartItems.map((item) => ({
+    id: item._id || item.id,
+    name: item.name,
+    price: item.price,
+    qty: item.qty || 1,
+    size: item.size || "M",
+    image: item.images?.[0] || item.imageUrl || item.image || "",
+  }));
 
-  if (norm.includes("kerala")) return 50;
-  if (norm.includes("tamil nadu") || norm.includes("tamilnadu")) return 60;
-  if (
-    norm.includes("karnataka") ||
-    norm.includes("andhra") ||
-    norm.includes("telangana")
-  ) {
-    return 70;
-  }
-  return 80;
-};
+const formatRupees = (value) =>
+  value == null ? "—" : `₹${Number(value).toLocaleString("en-IN")}`;
 
 const Checkout = () => {
+  const navigate = useNavigate();
   const { cartItems, clearCart } = useCart();
-  const [promoOpen, setPromoOpen] = useState(false);
-  const [promoCode, setPromoCode] = useState("");
-  const [isLoadingPincode, setIsLoadingPincode] = useState(false);
   const [pincodeStatus, setPincodeStatus] = useState("");
+  const [clientOrderId] = useState(createClientOrderId);
 
   const [checkoutForm, setCheckoutForm] = useState({
     customerName: "",
@@ -90,14 +82,70 @@ const Checkout = () => {
 
   const [checkoutErrors, setCheckoutErrors] = useState({});
 
-  const subtotal = cartItems.reduce(
-    (acc, item) => acc + (item.price || 0) * (item.qty || 1),
-    0,
-  );
+  const [isUpiModalOpen, setIsUpiModalOpen] = useState(false);
+  const [pendingOrderData, setPendingOrderData] = useState(null);
+  const [serverOrder, setServerOrder] = useState(null);
+  const [createPayload, setCreatePayload] = useState(null);
+  const [createError, setCreateError] = useState("");
+  const [confirmError, setConfirmError] = useState(null);
 
-  // Dynamic shipping fee calculation
-  const shipping = calculateShippingFee(checkoutForm.state);
-  const total = subtotal + shipping;
+  const [quote, setQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState("");
+
+  // Server quote is the single source of truth for the displayed total
+  useEffect(() => {
+    if (cartItems.length === 0) return undefined;
+
+    let cancelled = false;
+
+    const fetchQuote = async () => {
+      setQuoteLoading(true);
+      setQuoteError("");
+      try {
+        const res = await apiFetch(`/api/orders/quote`, {
+          method: "POST",
+          body: JSON.stringify({
+            items: buildOrderItems(cartItems),
+            state: checkoutForm.state,
+          }),
+        });
+        const data = await res.json();
+        if (cancelled) return;
+
+        if (!res.ok || !data.success) {
+          setQuote(null);
+          setQuoteError(data.message || "Unable to calculate order total");
+          return;
+        }
+
+        setQuote({
+          subtotal: data.subtotal,
+          shippingFee: data.shippingFee,
+          totalAmount: data.totalAmount,
+        });
+      } catch (err) {
+        if (cancelled) return;
+        console.error("Order quote error:", err);
+        setQuote(null);
+        setQuoteError(
+          err.name === "TimeoutError"
+            ? "Request timed out — please check your connection and try again."
+            : "Unable to calculate order total",
+        );
+      } finally {
+        if (!cancelled) setQuoteLoading(false);
+      }
+    };
+
+    fetchQuote();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cartItems, checkoutForm.state]);
+
+  const totalsReady = Boolean(quote) && !quoteLoading && !quoteError;
 
   const handleCheckoutFieldChange = (e) => {
     const { name, value } = e.target;
@@ -119,10 +167,12 @@ const Checkout = () => {
   };
 
   const fetchPincodeDetails = async (pincodeVal) => {
-    setIsLoadingPincode(true);
     setPincodeStatus("Detecting location...");
     try {
-      const res = await fetch(`https://api.postalpincode.in/pincode/${pincodeVal}`);
+      const res = await fetch(
+        `https://api.postalpincode.in/pincode/${pincodeVal}`,
+        { signal: AbortSignal.timeout(10000) },
+      );
       const data = await res.json();
       if (data?.[0]?.Status === "Success" && data[0].PostOffice?.[0]) {
         const postOffice = data[0].PostOffice[0];
@@ -139,16 +189,23 @@ const Checkout = () => {
           state: matchedState,
           city: detectedDistrict || prev.city || "",
         }));
-        setPincodeStatus(`Detected: ${detectedDistrict}, ${detectedState} (Shipping: ₹${calculateShippingFee(matchedState)})`);
-        toast.success(`Location detected: ${detectedState} (Shipping: ₹${calculateShippingFee(matchedState)})`);
+        setPincodeStatus(`Detected: ${detectedDistrict}, ${detectedState}`);
+        toast.success(`Location detected: ${detectedState}`);
       } else {
         setPincodeStatus("Pincode valid. Select state below if auto-detection failed.");
       }
     } catch (err) {
       console.error("Pincode lookup error:", err);
-      setPincodeStatus("");
-    } finally {
-      setIsLoadingPincode(false);
+      if (err.name === "TimeoutError") {
+        setPincodeStatus(
+          "Location lookup timed out — please select City and State manually.",
+        );
+        toast.error(
+          "Request timed out — please check your connection and try again.",
+        );
+      } else {
+        setPincodeStatus("");
+      }
     }
   };
 
@@ -187,10 +244,34 @@ const Checkout = () => {
     return Object.keys(errors).length === 0;
   };
 
-  const [isUpiModalOpen, setIsUpiModalOpen] = useState(false);
-  const [pendingOrderData, setPendingOrderData] = useState(null);
+  const submitOrder = async (payload) => {
+    try {
+      const response = await apiFetch(`/api/orders`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
 
-  const handleContinue = () => {
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        setCreateError(result.message || "Failed to create order. Please try again.");
+        return;
+      }
+
+      setServerOrder(result.order);
+      setPendingOrderData(result.order);
+      setCreateError("");
+    } catch (err) {
+      console.error("Order creation error:", err);
+      setCreateError(
+        err.name === "TimeoutError"
+          ? "Request timed out — please check your connection and try again."
+          : "Network error. Please check the server connection and retry.",
+      );
+    }
+  };
+
+  const handleContinue = async () => {
     if (cartItems.length === 0) {
       toast.error("Your cart is empty");
       return;
@@ -202,8 +283,10 @@ const Checkout = () => {
       return;
     }
 
-    // Generate unique Order ID for matching UPI transaction note with DB
-    const clientOrderId = `JT-${Math.random().toString(36).substring(2, 6).toUpperCase()}${Date.now().toString(36).substring(4).toUpperCase()}`;
+    if (!totalsReady) {
+      toast.error("Please wait while we calculate your total, then try again.");
+      return;
+    }
 
     const orderPayload = {
       orderId: clientOrderId,
@@ -218,45 +301,72 @@ const Checkout = () => {
         pincode: checkoutForm.pincode.trim(),
         state: checkoutForm.state,
       },
-      items: cartItems.map((item) => ({
-        id: item._id || item.id,
-        name: item.name,
-        price: item.price,
-        qty: item.qty || 1,
-        size: item.size || "M",
-        image: item.images?.[0] || item.imageUrl || item.image || "",
-      })),
-      subtotal,
-      shippingFee: shipping,
-      totalAmount: total,
+      items: buildOrderItems(cartItems),
+      totalAmount: quote.totalAmount,
       paymentMethod: "UPI",
     };
 
+    setCreatePayload(orderPayload);
     setPendingOrderData(orderPayload);
+    setServerOrder(null);
+    setCreateError("");
+    setConfirmError(null);
     setIsUpiModalOpen(true);
+
+    await submitOrder(orderPayload);
   };
 
-  const handleOrderSubmitted = async (orderPayload) => {
+  const handleCheckoutSubmit = (event) => {
+    event.preventDefault();
+    handleContinue();
+  };
+
+  const handleRetryCreate = async () => {
+    if (!createPayload) return;
+    setCreateError("");
+    await submitOrder(createPayload);
+  };
+
+  const handlePaymentSubmitted = async (upiUtr) => {
+    if (!serverOrder) {
+      setCreateError("Order is not ready yet. Please retry creating the order.");
+      return;
+    }
+
+    const orderRef = serverOrder._id || serverOrder.orderId;
+
     try {
-      const response = await apiFetch(`/api/orders`, {
-        method: "POST",
-        body: JSON.stringify(orderPayload),
+      const response = await apiFetch(`/api/orders/${orderRef}/confirm`, {
+        method: "PATCH",
+        body: JSON.stringify({ upiUtr }),
       });
 
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        toast.error(result.message || "Failed to submit order. Please try again.");
+        setConfirmError({
+          message:
+            result.message ||
+            "Payment received, but the order could not be saved. Please retry.",
+          upiUtr,
+        });
         return;
       }
 
-      toast.success("Order submitted! Verification in progress (3-5 mins).");
+      toast.success("Payment submitted! Verification in progress (3-5 mins).");
+      setConfirmError(null);
       clearCart();
       setIsUpiModalOpen(false);
       navigate("/orders");
     } catch (err) {
-      console.error("Order submission error:", err);
-      toast.error("Network error. Please check server connection.");
+      console.error("Payment confirm error:", err);
+      setConfirmError({
+        message:
+          err.name === "TimeoutError"
+            ? "Request timed out while saving your order. Your payment may have been received — retry or contact support with your UTR."
+            : "Network error. Your payment was received but the order could not be saved.",
+        upiUtr,
+      });
     }
   };
 
@@ -279,6 +389,22 @@ const Checkout = () => {
     );
   }
 
+  const subtotalLabel = quoteLoading
+    ? "Calculating…"
+    : quoteError
+      ? "—"
+      : formatRupees(quote?.subtotal);
+  const shippingLabel = quoteLoading
+    ? "Calculating…"
+    : quoteError
+      ? "—"
+      : formatRupees(quote?.shippingFee);
+  const totalLabel = quoteLoading
+    ? "Calculating…"
+    : quoteError
+      ? "—"
+      : formatRupees(quote?.totalAmount);
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <div className="mx-auto max-w-[1200px] px-3 pb-10 pt-4 sm:px-6 sm:pt-8 lg:px-8">
@@ -292,7 +418,11 @@ const Checkout = () => {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+          <form
+            className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+            onSubmit={handleCheckoutSubmit}
+            noValidate
+          >
             {/* Step 1: Contact Information */}
             <div className="mb-4 flex items-center gap-2.5">
               <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 text-xs font-semibold text-slate-700">
@@ -404,10 +534,14 @@ const Checkout = () => {
                   />
 
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                    <label
+                      htmlFor="state"
+                      className="block text-xs font-bold uppercase tracking-wider text-gray-700"
+                    >
                       State *
                     </label>
                     <select
+                      id="state"
                       name="state"
                       value={checkoutForm.state}
                       onChange={handleCheckoutFieldChange}
@@ -427,25 +561,31 @@ const Checkout = () => {
             <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Subtotal ({cartItems.reduce((a, b) => a + (b.qty || 1), 0)} items)</span>
-                <span>₹{subtotal.toLocaleString("en-IN")}</span>
+                <span>{subtotalLabel}</span>
               </div>
               <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
                 <span>Shipping Fee ({checkoutForm.state || "Kerala"})</span>
-                <span>₹{shipping}</span>
+                <span>{shippingLabel}</span>
               </div>
               <div className="mt-2 border-t border-slate-200 pt-2 flex items-center justify-between text-base font-bold text-slate-900">
                 <span>Total Amount to Pay</span>
-                <span className="text-emerald-600">₹{total.toLocaleString("en-IN")}</span>
+                <span className="text-emerald-600">{totalLabel}</span>
               </div>
+              {quoteError && (
+                <p className="mt-2 text-[11px] font-medium text-rose-600">
+                  {quoteError}
+                </p>
+              )}
             </div>
 
             <div className="mt-5 flex flex-col sm:flex-row items-center gap-3">
               <button
-                type="button"
-                onClick={handleContinue}
-                className="rounded-none bg-black text-white py-4 px-8 text-xs font-bold uppercase tracking-[0.2em] w-full sm:flex-1 text-center hover:bg-slate-800 transition"
+                type="submit"
+                disabled={!totalsReady}
+                className="rounded-none bg-black text-white py-4 px-8 text-xs font-bold uppercase tracking-[0.2em] w-full sm:flex-1 text-center hover:bg-slate-800 transition disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Proceed to Pay (₹{total.toLocaleString("en-IN")})
+                Proceed to Pay
+                {totalsReady ? ` (${totalLabel})` : ""}
               </button>
               <Link
                 to="/cart"
@@ -454,7 +594,7 @@ const Checkout = () => {
                 Back To Cart
               </Link>
             </div>
-          </section>
+          </form>
 
           {/* Order Summary */}
           <aside className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
@@ -473,7 +613,7 @@ const Checkout = () => {
                     className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-3"
                   >
                     <div className="h-16 w-14 overflow-hidden rounded-xl bg-slate-200">
-                      <img
+                      <ProductImage
                         src={image}
                         alt={item.name}
                         className="h-full w-full object-cover"
@@ -498,7 +638,7 @@ const Checkout = () => {
             <div className="mt-6 space-y-3 border-t border-slate-200 pt-5">
               <div className="flex items-center justify-between text-sm text-slate-500">
                 <span>Subtotal ({cartItems.reduce((a, b) => a + (b.qty || 1), 0)} items)</span>
-                <span>₹{subtotal.toLocaleString("en-IN")}</span>
+                <span>{subtotalLabel}</span>
               </div>
 
               <div className="flex items-center justify-between text-sm text-slate-500">
@@ -508,49 +648,13 @@ const Checkout = () => {
                     {checkoutForm.state || "Kerala"}
                   </span>
                 </span>
-                <span className="font-semibold text-slate-900">₹{shipping}</span>
+                <span className="font-semibold text-slate-900">{shippingLabel}</span>
               </div>
 
               <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-lg font-bold text-slate-900">
                 <span>Total</span>
-                <span>₹{total.toLocaleString("en-IN")}</span>
+                <span>{totalLabel}</span>
               </div>
-            </div>
-
-            <div className="mt-6 border-t border-slate-200 pt-5">
-              <button
-                onClick={() => setPromoOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500 transition hover:text-slate-700"
-              >
-                <span>Add Promo Code</span>
-                <span className={`text-xs transition ${promoOpen ? "rotate-180" : "rotate-0"}`}>
-                  v
-                </span>
-              </button>
-              {promoOpen && (
-                <div className="mt-3 flex items-center gap-2 border-b border-slate-300 pb-2">
-                  <input
-                    type="text"
-                    value={promoCode}
-                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                    placeholder="ENTER CODE"
-                    className="flex-1 bg-transparent text-xs font-semibold uppercase tracking-[0.15em] text-slate-900 outline-none placeholder:text-slate-300"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!promoCode.trim()) {
-                        toast.error("Please enter a promo code");
-                      } else {
-                        toast.info(`Promo code '${promoCode}' is currently invalid or expired.`);
-                      }
-                    }}
-                    className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600 hover:text-black transition"
-                  >
-                    Apply
-                  </button>
-                </div>
-              )}
             </div>
           </aside>
         </div>
@@ -561,7 +665,12 @@ const Checkout = () => {
         open={isUpiModalOpen}
         onClose={() => setIsUpiModalOpen(false)}
         orderData={pendingOrderData}
-        onPaymentSubmitted={handleOrderSubmitted}
+        orderReady={Boolean(serverOrder)}
+        createError={createError}
+        confirmError={confirmError}
+        onPaymentSubmitted={handlePaymentSubmitted}
+        onRetryCreate={handleRetryCreate}
+        onRetryConfirm={handlePaymentSubmitted}
       />
     </div>
   );

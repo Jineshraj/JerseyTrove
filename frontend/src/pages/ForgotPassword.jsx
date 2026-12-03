@@ -36,10 +36,7 @@ const ForgotPassword = () => {
         return;
       }
 
-      toast.success(data.message || "Reset token generated!");
-      if (data.resetToken) {
-        setToken(data.resetToken);
-      }
+      toast.success("If an account with that email exists, a reset token has been sent to it.");
       setStep(2);
     } catch (err) {
       console.error("Forgot password request error:", err);
@@ -56,8 +53,8 @@ const ForgotPassword = () => {
       toast.error("Reset token is required");
       return;
     }
-    if (newPassword.length < 6) {
-      toast.error("New password must be at least 6 characters long");
+    if (newPassword.length < 8 || newPassword.length > 72) {
+      toast.error("New password must be 8-72 characters long");
       return;
     }
 

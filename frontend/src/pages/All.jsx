@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import ProductCard from "../features/product/ProductCard";
 import FilterSidebar from "../components/all/FilterSidebar";
 import MobileFilterSheet from "../components/all/MobileFilterSheet";
@@ -11,6 +12,8 @@ const All = () => {
   // Data state
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   // UI state (mobile sheets)
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -31,6 +34,7 @@ const All = () => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
+        setError("");
         const response = await fetch(`${API_BASE_URL}/api/products`);
         if (!response.ok) {
           throw new Error("Failed to fetch products");
@@ -40,6 +44,11 @@ const All = () => {
         setProducts(Array.isArray(items) ? items : []);
       } catch (error) {
         console.error("Error fetching jerseys:", error);
+        setError(
+          error.name === "TimeoutError"
+            ? "The request timed out. Please check your connection and try again."
+            : "We couldn't load the collection. Please try again.",
+        );
         setProducts([]);
       } finally {
         setLoading(false);
@@ -47,7 +56,7 @@ const All = () => {
     };
 
     fetchProducts();
-  }, []);
+  }, [reloadKey]);
 
   // Lock background scroll when any mobile sheet is open
   useEffect(() => {
@@ -114,6 +123,17 @@ const All = () => {
               <div className="flex h-64 items-center justify-center">
                 <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-300 border-t-black"></div>
               </div>
+            ) : error ? (
+              <div className="flex flex-col items-center gap-4 py-20 text-center">
+                <p className="text-base text-slate-600">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => setReloadKey((key) => key + 1)}
+                  className="inline-flex items-center gap-2 rounded-none border border-slate-300 bg-white px-5 py-2.5 text-xs font-bold uppercase tracking-[0.2em] text-slate-700 transition hover:border-black hover:text-black"
+                >
+                  <RefreshCw size={14} /> Retry
+                </button>
+              </div>
             ) : visibleProducts.length === 0 ? (
               <div className="py-20 text-center">
                 <p className="text-gray-500">No jerseys found in the vault.</p>
@@ -127,6 +147,7 @@ const All = () => {
                       id: jersey._id || jersey.id,
                       name: jersey.name,
                       price: jersey.price,
+                      stock: jersey.stock,
                       image:
                         jersey.images?.[0] || jersey.imageUrl || jersey.image,
                       hoverImage: jersey.images?.[1],

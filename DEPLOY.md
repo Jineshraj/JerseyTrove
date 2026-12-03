@@ -1,0 +1,144 @@
+# JerseyTrove Deployment Guide
+
+Targets are fixed for this phase: **frontend on Vercel**, **backend on Railway**.
+Do not switch providers in this phase.
+
+## 1. Prerequisites
+
+- Node `>=22.12.0` (the repo ships `.nvmrc` with `22`; run `nvm use`).
+- A MongoDB Atlas cluster.
+- The backend `.env` values from `backend/.env.example`.
+- The frontend values from `frontend/.env.example`.
+- Telegram bot token and admin chat id(s) for order alerts.
+
+No secret values belong in this repository. Set every value in the hosting
+provider's environment settings.
+
+## 2. Backend on Railway
+
+1. Create a Railway service from the `backend/` directory (root directory
+   `backend`).
+2. Railway uses `backend/railway.json`:
+   - build: `npm ci` (Nixpacks)
+   - start: `npm start` (`node index.js`)
+   - health check: `/health`
+3. Set these variables in the Railway service (from `backend/.env.example`):
+   - `MONGO_URI`
+   - `JWT_SECRET`
+   - `ADMIN_UPI_IDS` (or legacy `ADMIN_UPI_ID`)
+   - `ADMIN_EMAILS`
+   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET`
+   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
+   - `GEMINI_API_KEY`
+   - `CORS_ORIGIN` — the exact Vercel URL, for example
+     `https://jerseytrove.vercel.app` (comma-separate multiple origins)
+   - `NODE_ENV=production`
+   - `TRUST_PROXY=1` (Railway runs behind a reverse proxy)
+   - `PORT` is set by Railway automatically; do not hardcode it in production.
+4. **Fail-fast behaviour:** with `NODE_ENV=production`, the backend refuses to
+   start if `CORS_ORIGIN` is unset. It also refuses to start without
+   `MONGO_URI`, `JWT_SECRET` or `ADMIN_UPI_IDS`.
+5. Confirm the deploy: `GET https://<railway-domain>/health` must return
+   `{ "ok": true, "db": "connected", "uptime": ... }`. A live server with a dead
+   database returns HTTP 503 and `"db": "disconnected"`.
+6. The backend retries MongoDB five times with exponential backoff (1s, 2s, 4s,
+   8s, 16s) before exiting.
+7. **Keep the Telegram bot on a single backend instance.** Multi-photo album
+   grouping uses an in-memory `mediaGroupMap` in `backend/services/telegram.service.js`.
+   If Railway scales to multiple replicas, album parts can land on different
+   instances and fail to group. Keep one replica while the bot is enabled.
+
+## 3. Frontend on Vercel
+
+1. Import the repository into Vercel and set the project root to `frontend/`.
+2. Framework preset: Vite. Build command: `npm run build`. Output: `dist`.
+3. **Before the first build**, add the environment variable `VITE_API_URL` to
+   the Vercel project (Production and Preview) and set it to the Railway backend
+   origin, for example `https://jerseytrove-backend.up.railway.app`.
+   `VITE_*` values are inlined at build time, so changing this later requires a
+   redeploy.
+4. `frontend/vercel.json` rewrites all client-side routes to `index.html`, so
+   `/orders`, `/product/:id`, `/cart` and `/admin` survive a page refresh.
+5. The `prebuild` step (`frontend/scripts/check-env.mjs`) fails the build if
+   `VITE_API_URL` is missing, malformed, or points at localhost. A production
+   build must never bake in `http://localhost:5000`.
+6. Other frontend variables (from `frontend/.env.example`):
+   - `VITE_CLOUDINARY_CLOUD_NAME`
+   - `VITE_CLOUDINARY_UPLOAD_PRESET`
+   - `VITE_STORE_WHATSAPP`
+
+Local production builds also need a non-localhost `VITE_API_URL`, for example:
+
+```powershell
+$env:VITE_API_URL="https://api.example.com"; npm run build
+```
+
+`npm run dev` is unaffected by the prebuild check.
+
+## 4. CI
+
+`.github/workflows/ci.yml` runs:
+
+- frontend: `npm ci`, `npm run lint`, `npm test`, `npm run build` with the
+  build-time placeholder `VITE_API_URL: https://api.example.com` (the
+  placeholder only satisfies the prebuild check; production uses the real URL).
+- backend: `npm ci`, `npm test`.
+
+Both jobs use Node 22, matching `engines.node` in all three `package.json` files.
+
+## 5. Verification checklist after deploy
+
+1. Open the Vercel site and refresh a client-side route (for example `/orders`)
+   to verify the SPA rewrite.
+2. `GET /health` on Railway returns `ok: true` and `db: "connected"`.
+3. Place a test order: cart → checkout → quote → UPI modal shows a locally
+   generated QR → submit a 12-digit UTR.
+4. Confirm the order appears in the admin dashboard and the Telegram alert
+   arrives (or the dashboard shows the "Telegram alert failed" badge).
+5. Ask the owner to verify the payment, then move the order through
+   `CONFIRMED → SHIPPED → DELIVERED`.
+
+## 6. MongoDB Atlas backups (owner step)
+
+**Status: not verifiable from this repository.** The builder did not have
+access to the production Atlas cluster, so this must be confirmed by the owner.
+
+Owner action: open Atlas → Cluster → Backup and confirm that cloud backups are
+enabled, then record the retention window here or in the owner's runbook. If
+backups are disabled, enable them before taking real orders. The backend code
+cannot turn Atlas backups on.
+
+## 7. Error tracking (optional)
+
+Structured JSON logs (timestamp, level, message, request method/path/status) are
+the Phase 3 baseline. Sentry is optional:
+
+- If `SENTRY_DSN` is unset, the backend starts normally and logs a one-line
+  warning that error tracking is disabled.
+- To enable Sentry, set `SENTRY_DSN` and add the SDK in `backend/`:
+
+  ```powershell
+  cd backend
+  npm install @sentry/node
+  ```
+
+  `backend/index.js` already loads `@sentry/node` dynamically when the DSN is
+  present and captures unhandled request errors. Without the SDK installed, the
+  app still starts and logs that error tracking is unavailable.
+
+## 8. Operations
+
+See `OPS.md` for the manual UPI verification runbook, order status meanings,
+refund handling, and the daily reconciliation steps.
+
+## 9. Single-instance constraint (Telegram bot)
+
+Run the Railway backend as a **single instance** (`replicas = 1`):
+
+- `backend/services/telegram.service.js` stores `mediaGroupMap` **in memory** to
+  collect multi-photo Telegram albums before parsing and uploading them. Running
+  multiple backend instances would split album updates across processes (and
+  cause competing Telegram bot polling).
+- Do not scale the backend horizontally until `mediaGroupMap` (and bot update
+  coordination) is moved to an external store such as Redis.

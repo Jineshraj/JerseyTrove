@@ -1,7 +1,7 @@
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth";
 import { Link, useNavigate } from "react-router-dom";
 import { User, Mail, Shield, LogOut, Package, Heart, KeyRound, ChevronRight } from "lucide-react";
-import { useWishlist } from "../context/WishlistContext";
+import { useWishlist } from "../context/wishlist";
 import { toast } from "sonner";
 
 const Profile = () => {

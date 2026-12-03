@@ -1,47 +1,84 @@
 import { useState, useEffect } from "react";
-import { Check, X, Clock, Package, RefreshCw, Volume2 } from "lucide-react";
+import {
+  Check,
+  X,
+  Clock,
+  Package,
+  PackageCheck,
+  RefreshCw,
+  Truck,
+  Volume2,
+  AlertTriangle,
+} from "lucide-react";
 import { toast } from "sonner";
-import API_BASE_URL, { apiFetch } from "../../utils/api";
+import { apiFetch } from "../../utils/api";
+
+const STATUS_TOASTS = {
+  CONFIRMED: "✅ Order accepted & confirmed!",
+  REJECTED: "❌ Order payment rejected.",
+  SHIPPED: "🚚 Order marked as shipped.",
+  DELIVERED: "📦 Order marked as delivered.",
+};
 
 const AdminOrdersSection = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [authError, setAuthError] = useState(false);
   const [filterTab, setFilterTab] = useState("PENDING_VERIFICATION");
 
   const fetchOrders = async (silent = false) => {
     try {
-      if (!silent) setLoading(true);
-      const res = await apiFetch(`/api/orders`);
-      if (res.ok) {
-        const payload = await res.json();
-        const items = payload.data || payload.orders || payload;
-        const fetchedOrders = Array.isArray(items) ? items : [];
-
-        // Check if there is a newly arrived pending order to trigger audio chime
-        setOrders((prev) => {
-          const prevPendingCount = prev.filter(
-            (o) => o.paymentStatus === "PENDING_VERIFICATION",
-          ).length;
-          const newPendingCount = fetchedOrders.filter(
-            (o) => o.paymentStatus === "PENDING_VERIFICATION",
-          ).length;
-
-          if (silent && newPendingCount > prevPendingCount) {
-            try {
-              const chime = new Audio(
-                "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3",
-              );
-              chime.play().catch(() => {});
-              toast.info("🚨 New incoming UPI order requires verification!");
-            } catch (err) {
-              console.error("Audio playback error:", err);
-            }
-          }
-          return fetchedOrders;
-        });
+      if (!silent) {
+        setLoading(true);
+        setError("");
       }
+      setAuthError(false);
+      const res = await apiFetch(`/api/orders`);
+
+      if (res.status === 401) {
+        setAuthError(true);
+        return;
+      }
+
+      if (!res.ok) {
+        throw new Error("Failed to fetch admin orders");
+      }
+
+      const payload = await res.json();
+      const items = payload.data || payload.orders || payload;
+      const fetchedOrders = Array.isArray(items) ? items : [];
+
+      // Check if there is a newly arrived pending order to trigger audio chime
+      setOrders((prev) => {
+        const prevPendingCount = prev.filter(
+          (o) => o.paymentStatus === "PENDING_VERIFICATION",
+        ).length;
+        const newPendingCount = fetchedOrders.filter(
+          (o) => o.paymentStatus === "PENDING_VERIFICATION",
+        ).length;
+
+        if (silent && newPendingCount > prevPendingCount) {
+          try {
+            const chime = new Audio(
+              "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3",
+            );
+            chime.play().catch(() => {});
+            toast.info("🚨 New incoming UPI order requires verification!");
+          } catch (err) {
+            console.error("Audio playback error:", err);
+          }
+        }
+        return fetchedOrders;
+      });
+      setError("");
     } catch (err) {
       console.error("Error fetching admin orders:", err);
+      setError(
+        err.name === "TimeoutError"
+          ? "The request timed out. Please check your connection and try again."
+          : "We couldn't load customer orders. Please try again.",
+      );
     } finally {
       if (!silent) setLoading(false);
     }
@@ -54,11 +91,15 @@ const AdminOrdersSection = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const handleUpdateStatus = async (orderId, newStatus) => {
+  const handleUpdateStatus = async (orderId, newStatus, note = "") => {
     try {
       const res = await apiFetch(`/api/orders/${orderId}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status: newStatus, verifiedBy: "WEB_ADMIN" }),
+        body: JSON.stringify({
+          status: newStatus,
+          verifiedBy: "WEB_ADMIN",
+          ...(note ? { note } : {}),
+        }),
       });
 
       const result = await res.json();
@@ -67,16 +108,26 @@ const AdminOrdersSection = () => {
         return;
       }
 
-      toast.success(
-        newStatus === "CONFIRMED"
-          ? "✅ Order accepted & confirmed!"
-          : "❌ Order payment rejected.",
-      );
+      toast.success(STATUS_TOASTS[newStatus] || `Order updated to ${newStatus}`);
       fetchOrders(true);
     } catch (err) {
       console.error("Status update error:", err);
       toast.error("Network error updating order status.");
     }
+  };
+
+  const handleRejectConfirmed = (order) => {
+    const reason = window.prompt(
+      `Enter the refund reason for order #${order.orderId}. This will restore stock and is recorded on the order.`,
+    );
+
+    if (reason === null) return;
+    if (!reason.trim()) {
+      toast.error("A refund reason is required to reject a confirmed order.");
+      return;
+    }
+
+    handleUpdateStatus(order._id, "REJECTED", reason.trim());
   };
 
   const filteredOrders = orders.filter((o) => {
@@ -87,6 +138,10 @@ const AdminOrdersSection = () => {
 
   const pendingCount = orders.filter(
     (o) => o.paymentStatus === "PENDING_VERIFICATION",
+  ).length;
+
+  const awaitingCount = orders.filter(
+    (o) => o.paymentStatus === "AWAITING_PAYMENT",
   ).length;
 
   return (
@@ -105,7 +160,8 @@ const AdminOrdersSection = () => {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Verify incoming UPI payments and confirm orders for customer dispatch.
+            Verify incoming UPI payments, confirm orders, and move them through
+            packing, shipping and delivery.
           </p>
         </div>
 
@@ -122,7 +178,10 @@ const AdminOrdersSection = () => {
       <div className="flex flex-wrap gap-2 mt-6">
         {[
           { key: "PENDING_VERIFICATION", label: `Pending Verification (${pendingCount})` },
+          { key: "AWAITING_PAYMENT", label: `Awaiting Payment (${awaitingCount})` },
           { key: "CONFIRMED", label: "Confirmed Orders" },
+          { key: "SHIPPED", label: "Shipped" },
+          { key: "DELIVERED", label: "Delivered" },
           { key: "REJECTED", label: "Rejected" },
           { key: "ALL", label: `All Orders (${orders.length})` },
         ].map((tab) => (
@@ -142,17 +201,48 @@ const AdminOrdersSection = () => {
 
       {/* Orders List */}
       <div className="mt-6 space-y-4">
-        {loading ? (
+        {authError ? (
+          <div className="py-12 text-center text-sm text-rose-600">
+            Your admin session has expired. Please sign in again.
+          </div>
+        ) : loading ? (
           <div className="py-12 text-center text-slate-400 text-sm">
             Loading customer orders...
+          </div>
+        ) : error && orders.length === 0 ? (
+          <div className="py-12 text-center text-sm text-rose-600">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => fetchOrders(false)}
+              className="mt-4 inline-flex items-center gap-2 rounded-none border border-slate-300 bg-white px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-700 transition hover:border-black hover:text-black"
+            >
+              <RefreshCw size={14} /> Retry
+            </button>
           </div>
         ) : filteredOrders.length === 0 ? (
           <div className="py-12 text-center text-slate-400 text-sm">
             No orders found in &quot;{filterTab}&quot;.
           </div>
         ) : (
-          filteredOrders.map((order) => {
+          <>
+            {error && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-800">
+                <span>{error} Showing the last loaded orders.</span>
+                <button
+                  type="button"
+                  onClick={() => fetchOrders(false)}
+                  className="font-bold uppercase tracking-wider underline"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {filteredOrders.map((order) => {
             const isPending = order.paymentStatus === "PENDING_VERIFICATION";
+            const telegramFailed =
+              order.paymentStatus === "PENDING_VERIFICATION" &&
+              !order.telegramNotified;
             return (
               <div
                 key={order._id}
@@ -164,10 +254,20 @@ const AdminOrdersSection = () => {
               >
                 <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/60 pb-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-black text-slate-900">
                         #{order.orderId}
                       </span>
+                      {order.paymentStatus === "AWAITING_PAYMENT" && (
+                        <span className="rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-600">
+                          Awaiting payment
+                        </span>
+                      )}
+                      {telegramFailed && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-700">
+                          <AlertTriangle size={11} /> Telegram alert failed
+                        </span>
+                      )}
                       <span className="text-xs text-slate-500">
                         ({new Date(order.createdAt).toLocaleString("en-IN")})
                       </span>
@@ -197,6 +297,11 @@ const AdminOrdersSection = () => {
                     {order.verifiedBy && (
                       <p className="text-[10px] text-slate-400 mt-0.5">
                         Verified via {order.verifiedBy}
+                      </p>
+                    )}
+                    {order.notes && (
+                      <p className="text-[10px] text-rose-500 mt-0.5 max-w-[220px]">
+                        Reason: {order.notes}
                       </p>
                     )}
                   </div>
@@ -238,9 +343,48 @@ const AdminOrdersSection = () => {
                     </button>
                   </div>
                 )}
+
+                {order.paymentStatus === "CONFIRMED" && (
+                  <div className="pt-3 border-t border-emerald-200 flex items-center justify-end gap-3">
+                    <button
+                      onClick={() => handleRejectConfirmed(order)}
+                      className="inline-flex items-center gap-1.5 rounded-none border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
+                    >
+                      <X size={14} />
+                      <span>Reject / Refund</span>
+                    </button>
+                    <button
+                      onClick={() => handleUpdateStatus(order._id, "SHIPPED")}
+                      className="inline-flex items-center gap-1.5 rounded-none bg-blue-600 px-5 py-2 text-xs font-black uppercase tracking-wider text-white hover:bg-blue-700 shadow-sm transition"
+                    >
+                      <Truck size={14} />
+                      <span>Mark Shipped</span>
+                    </button>
+                  </div>
+                )}
+
+                {order.paymentStatus === "SHIPPED" && (
+                  <div className="pt-3 border-t border-blue-200 flex items-center justify-end gap-3">
+                    <button
+                      onClick={() => handleUpdateStatus(order._id, "DELIVERED")}
+                      className="inline-flex items-center gap-1.5 rounded-none bg-emerald-600 px-5 py-2 text-xs font-black uppercase tracking-wider text-white hover:bg-emerald-700 shadow-sm transition"
+                    >
+                      <PackageCheck size={14} />
+                      <span>Mark Delivered</span>
+                    </button>
+                  </div>
+                )}
+
+                {order.paymentStatus === "AWAITING_PAYMENT" && (
+                  <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2 text-[11px] font-semibold text-slate-500">
+                    <Clock size={13} />
+                    <span>Customer has not submitted a UTR yet.</span>
+                  </div>
+                )}
               </div>
             );
-          })
+          })}
+          </>
         )}
       </div>
     </div>
