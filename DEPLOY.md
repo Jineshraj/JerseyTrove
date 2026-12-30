@@ -7,7 +7,7 @@ Do not switch providers in this phase.
 
 - Node `>=22.12.0` (the repo ships `.nvmrc` with `22`; run `nvm use`).
 - A MongoDB Atlas replica set or sharded cluster with transaction support. A standalone MongoDB server cannot accept checkout.
-- A working SMTP mailbox. Every store administrator must complete the email reset flow once after this upgrade.
+- A working transactional email provider. Every store administrator must complete the email reset flow once after this upgrade.
 - The backend `.env` values from `backend/.env.example`.
 - The frontend values from `frontend/.env.example`.
 - Telegram bot token and admin chat id(s) for order alerts.
@@ -20,7 +20,7 @@ provider's environment settings.
 1. Before upgrading, review existing unpaid orders and reconcile any transfers already received. Older orders without a hold cannot resume checkout. Keep a backup and verify it can be restored.
 2. Revoke the previously exposed Telegram token in BotFather and configure the replacement in Railway. Never send a token in chat, a commit or a screenshot. Confirm the new bot can notify the intended private admin chats.
 3. Use a random JWT secret of at least 32 bytes. Rotate it through Railway's secret settings. This release also invalidates pre-upgrade sessions. Deploy both apps in the same maintenance window.
-4. Configure the owner inbox in `ADMIN_EMAILS` and test SMTP delivery. Register the owner account if needed. Use **Forgot Password** and the code delivered to that inbox, then sign in with the new password. Legacy admin flags do not grant access. Removing an address from the allowlist takes effect on the next request after the service reloads.
+4. Configure the owner inbox in `ADMIN_EMAILS` and test email delivery. Register the owner account if needed. Use **Forgot Password** and the code delivered to that inbox, then sign in with the new password. Legacy admin flags do not grant access. Removing an address from the allowlist takes effect on the next request after the service reloads.
 5. Confirm the database account may build indexes. Startup checks the database topology, initializes the order indexes and processes overdue holds before reporting ready. If an old UTR index conflicts, inspect duplicates and back up the collection before any migration. Do not drop indexes to bypass startup checks.
 
 ## 2. Backend on Railway
@@ -38,7 +38,9 @@ provider's environment settings.
    - `ADMIN_EMAILS`
    - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET`
    - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`
-   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
+   - Use `RESEND_API_KEY` with `SMTP_FROM` set to an address on a verified Resend domain. Set the key only in the Railway service.
+   - For SMTP on Railway Pro or higher, omit the Resend key and set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
+   - `ALLOW_CATALOG_ONLY=true` permits a browsing-only launch when neither provider is configured. Account actions, payments, orders and the bot stay disabled. Deploying valid mail variables activates those features on restart. Check `/api/config/store` for the active mode. Test owner verification and email delivery before advertising checkout.
    - `GEMINI_API_KEY`
    - `CORS_ORIGIN` — the exact Vercel URL, for example
      `https://jerseytrove.vercel.app` (comma-separate multiple origins)
@@ -47,7 +49,7 @@ provider's environment settings.
    - `PORT` is set by Railway automatically; do not hardcode it in production.
 4. **Fail-fast behaviour:** with `NODE_ENV=production`, the backend refuses to
    start if `CORS_ORIGIN` is unset. It also refuses to start without
-   `MONGO_URI`, `JWT_SECRET` or `ADMIN_UPI_IDS`. Production additionally requires SMTP configuration, a non-empty admin allowlist and a JWT secret of at least 32 bytes.
+   `MONGO_URI`, `JWT_SECRET` or `ADMIN_UPI_IDS`. Production additionally requires mail configuration for checkout, a non-empty admin allowlist and a JWT secret of at least 32 bytes.
 5. Confirm the deploy: `GET https://<railway-domain>/health` must return
    `{ "ok": true, "db": "connected", "uptime": ... }`. A live server with a dead
    database returns HTTP 503 and `"db": "disconnected"`.

@@ -53,7 +53,7 @@ before(async () => {
   // Never load .env or use an external database, email provider or bot.
   Object.assign(process.env, {
     JWT_SECRET: "temporary-local-integration-test-secret", ADMIN_EMAILS: adminEmail,
-    SMTP_HOST: "example.test", SMTP_PORT: "587", SMTP_FROM: adminEmail,
+    RESEND_API_KEY: "", SMTP_HOST: "example.test", SMTP_PORT: "587", SMTP_FROM: adminEmail,
     SMTP_USER: "test", SMTP_PASS: "test",
     MONGOMS_DOWNLOAD_DIR: resolve("node_modules/.cache/mongodb-binaries"),
   });

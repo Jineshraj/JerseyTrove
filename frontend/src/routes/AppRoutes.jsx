@@ -1,5 +1,5 @@
 // src/routes/AppRoutes.jsx
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route, useLocation } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import Home from "../pages/Home";
 import Login from "../pages/Login";
@@ -21,7 +21,15 @@ import Favourites from "../pages/Favourites";
 import Profile from "../pages/Profile";
 import NotFound from "../pages/NotFound";
 
+import { useCatalogOnly } from "../context/store";
+
 const AppRoutes = () => {
+  const catalogOnly = useCatalogOnly();
+  const { pathname } = useLocation();
+  if (/^\/(cart|checkout|orders|profile|favourite|login|signup|forgot-password|admin)\/?$/i.test(pathname)) {
+    if (catalogOnly === null) return null;
+    if (catalogOnly) return <Navigate to="/" replace />;
+  }
   return (
     <Routes>
       {/* Any route inside this block gets the Navbar and Footer automatically! */}

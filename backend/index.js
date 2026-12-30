@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import dotenv from "dotenv";
 import cors from "cors";
 import helmet from "helmet";
-import { isSmtpConfigured } from "./services/mailer.service.js";
+import { isEmailConfigured } from "./services/mailer.service.js";
 import { globalLimiter } from "./middleware/rateLimiter.js";
 import productRoutes from "./routes/product.route.js";
 import userRoutes from "./routes/user.route.js";
@@ -42,9 +42,10 @@ if (
   fatal("FATAL: CORS_ORIGIN must be set when NODE_ENV is production.");
 }
 
+const catalogOnly = process.env.ALLOW_CATALOG_ONLY === "true" && !isEmailConfigured();
 if (process.env.NODE_ENV === "production") {
-  if (!isSmtpConfigured() || !Number(process.env.SMTP_PORT)) {
-    fatal("FATAL: SMTP is required for password reset and admin verification.");
+  if (!catalogOnly && !isEmailConfigured()) {
+    fatal("FATAL: Configure email for password reset and admin verification.");
   }
   if (!process.env.ADMIN_EMAILS?.split(",").some((entry) => entry.trim())) {
     fatal("FATAL: Set ADMIN_EMAILS to a store owner inbox.");
@@ -129,6 +130,18 @@ app.use("/api", (req, res, next) => {
   if (!ready) return res.status(503).json({ success: false, message: "Store starting up" });
   next();
 });
+
+app.get("/api/config/store", (req, res) => {
+  res.set("Cache-Control", "no-store").json({ catalogOnly });
+});
+
+if (catalogOnly) {
+  logger.warn("Catalog only. Accounts, checkout and payments are paused until email is configured.");
+  app.use("/api", (req, res, next) => {
+    if (req.method === "GET" && /^\/products(?:\/|$)/.test(req.path)) return next();
+    return res.status(503).json({ success: false, message: "Browsing only. Accounts and checkout are temporarily unavailable." });
+  });
+}
 
 // Mounted Routes
 app.use("/api/products", productRoutes);
@@ -219,7 +232,7 @@ const connectWithRetry = async () => {
 connectWithRetry().then((connected) => {
   if (!connected) process.exit(1);
   ready = true;
-  initTelegramBot();
+  if (!catalogOnly) initTelegramBot();
   if (process.env.NODE_ENV === "test") return;
   const sweep = async () => {
     try {

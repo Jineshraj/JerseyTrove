@@ -25,6 +25,7 @@ try {
     NODE_ENV: "test", PORT: "0", MONGO_URI: db.getUri(), JWT_SECRET: "isolated-test-secret",
     CORS_ORIGIN: origin, ADMIN_UPI_IDS: "sandbox@example", TELEGRAM_BOT_TOKEN: "",
     SENTRY_DSN: "", ADMIN_EMAILS: "", SMTP_HOST: "", TRUST_PROXY: "0",
+    ALLOW_CATALOG_ONLY: "false", RESEND_API_KEY: "",
   });
   ({ server: api } = await import("../index.js"));
   while (!api.listening) await pause(50);

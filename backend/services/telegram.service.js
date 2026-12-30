@@ -373,8 +373,14 @@ export const initTelegramBot = () => {
       await processUploadedJerseyPhotos(ctx, [highestResPhoto], captionText);
     });
 
-    bot.launch();
-    logger.info("Telegram bot initialized and running.");
+    const current = bot;
+    current.launch().catch(() => {
+      if (bot === current) {
+        bot = null;
+        logger.error("Telegram polling stopped. Check the token and replica count.");
+      }
+    });
+    logger.info("Telegram bot starting.");
 
     return bot;
   } catch (error) {

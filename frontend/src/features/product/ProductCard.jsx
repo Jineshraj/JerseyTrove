@@ -1,3 +1,4 @@
+import { useCatalogOnly } from "../../context/store";
 import React from "react";
 import { Link } from "react-router-dom";
 import { Heart } from "lucide-react";
@@ -11,6 +12,7 @@ const ProductCard = ({
   imageHeightClassName = "h-[220px] sm:h-[350px] lg:h-[450px]",
 }) => {
   const isDark = theme === "dark";
+  const catalogOnly = useCatalogOnly();
   const { toggleWishlist, isWishlisted } = useWishlist();
   const wishlisted = isWishlisted(product.id);
 
@@ -92,24 +94,25 @@ const ProductCard = ({
         </div>
       </Link>
 
-      {/* Heart / Favourite Toggle Button */}
-      <button
-        onClick={handleWishlistClick}
-        aria-label={
-          wishlisted
-            ? `Remove ${product.name} from favourites`
-            : `Add ${product.name} to favourites`
-        }
-        className={`absolute top-3 right-3 z-10 p-2 rounded-full backdrop-blur-md transition-all duration-300 ${
-          wishlisted
-            ? "bg-rose-500 text-white shadow-md scale-110"
-            : isDark
-            ? "bg-black/50 text-white/80 hover:bg-black/80 hover:text-white"
-            : "bg-white/80 text-slate-700 hover:bg-white hover:text-rose-500 shadow-sm"
-        }`}
-      >
-        <Heart size={16} className={wishlisted ? "fill-current" : ""} />
-      </button>
+      {catalogOnly === false && (
+        <button
+          onClick={handleWishlistClick}
+          aria-label={
+            wishlisted
+              ? `Remove ${product.name} from favourites`
+              : `Add ${product.name} to favourites`
+          }
+          className={`absolute top-3 right-3 z-10 p-2 rounded-full backdrop-blur-md transition-all duration-300 ${
+            wishlisted
+              ? "bg-rose-500 text-white shadow-md scale-110"
+              : isDark
+              ? "bg-black/50 text-white/80 hover:bg-black/80 hover:text-white"
+              : "bg-white/80 text-slate-700 hover:bg-white hover:text-rose-500 shadow-sm"
+          }`}
+        >
+          <Heart size={16} className={wishlisted ? "fill-current" : ""} />
+        </button>
+      )}
     </div>
   );
 };

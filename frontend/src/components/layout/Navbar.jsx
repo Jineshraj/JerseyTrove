@@ -6,7 +6,10 @@ import NavUserDropdown from "./NavUserDropdown";
 import { useCart } from "../../context/CartContext";
 import API_BASE_URL from "../../utils/api";
 
+import { useCatalogOnly } from "../../context/store";
+
 const Navbar = () => {
+  const catalogOnly = useCatalogOnly();
   const [isOpen, setIsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -145,28 +148,32 @@ const Navbar = () => {
                 <Search size={20} />
               </button>
 
-              <div className="nav-actions">
-                {user ? (
-                  <NavUserDropdown />
-                ) : (
-                  <Link to="/login" className="hover:text-black transition">
-                    <UserRoundX size={20} />
-                  </Link>
-                )}
-              </div>
+              {catalogOnly === false && (
+                <>
+                  <div className="nav-actions">
+                    {user ? (
+                      <NavUserDropdown />
+                    ) : (
+                      <Link to="/login" className="hover:text-black transition">
+                        <UserRoundX size={20} />
+                      </Link>
+                    )}
+                  </div>
 
-              <button
-                className="relative hover:text-black transition flex items-center p-1"
-                onClick={() => navigate("/cart")}
-                aria-label="Cart"
-              >
-                <ShoppingCart size={20} />
-                {cartItems.length > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-gray-900 text-white text-[10px] font-bold h-4 w-4 rounded-full flex items-center justify-center">
-                    {cartItems.length}
-                  </span>
-                )}
-              </button>
+                  <button
+                    className="relative hover:text-black transition flex items-center p-1"
+                    onClick={() => navigate("/cart")}
+                    aria-label="Cart"
+                  >
+                    <ShoppingCart size={20} />
+                    {cartItems.length > 0 && (
+                      <span className="absolute -top-1 -right-1 bg-gray-900 text-white text-[10px] font-bold h-4 w-4 rounded-full flex items-center justify-center">
+                        {cartItems.length}
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
 
               {/* Mobile Menu Button */}
               <button

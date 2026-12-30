@@ -7,7 +7,10 @@ import ProductImage from "../components/common/ProductImage";
 import { formatPrice } from "../utils/formatPrice";
 import API_BASE_URL from "../utils/api";
 
+import { useCatalogOnly } from "../context/store";
+
 const ProductDetails = () => {
+  const catalogOnly = useCatalogOnly();
   const { id } = useParams();
   const [product, setProduct] = useState(null);
   const [selectedImage, setSelectedImage] = useState("");
@@ -229,6 +232,13 @@ const ProductDetails = () => {
                 )}
 
                 {(() => {
+                  if (catalogOnly !== false) {
+                    return catalogOnly ? (
+                      <p className="border-t border-slate-200 pt-4 text-sm text-slate-600">
+                        Online ordering is temporarily paused. Please check back soon.
+                      </p>
+                    ) : null;
+                  }
                   const lastVerified = product.lastVerifiedDate ? new Date(product.lastVerifiedDate) : new Date(product.createdAt || Date.now());
                   const daysAgo = Math.max(0, Math.floor((Date.now() - lastVerified.getTime()) / (1000 * 60 * 60 * 24)));
                   const isUnverified = daysAgo > 30;
