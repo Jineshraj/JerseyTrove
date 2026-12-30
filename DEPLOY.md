@@ -28,7 +28,7 @@ provider's environment settings.
 1. Create a Railway service from the `backend/` directory (root directory
    `backend`).
 2. Railway uses `backend/railway.json`:
-   - build: `npm ci` (Nixpacks)
+   - build: Railpack installs dependencies from the backend lockfile automatically
    - start: `npm start` (`node index.js`)
    - health check: `/health`
 3. Set these variables in the Railway service (from `backend/.env.example`):
