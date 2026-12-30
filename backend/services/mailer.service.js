@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import { logger } from "../utils/logger.js";
 
-const isSmtpConfigured = () =>
+export const isSmtpConfigured = () =>
   Boolean(
     process.env.SMTP_HOST &&
       process.env.SMTP_PORT &&

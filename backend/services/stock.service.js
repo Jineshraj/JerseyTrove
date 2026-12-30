@@ -21,20 +21,15 @@ const rollbackDecrements = async (decremented, ProductModel) => {
 // back all earlier decrements so an order is never left half-reserved.
 export const decrementOrderStock = async (
   items = [],
-  { ProductModel = Product } = {},
+  { ProductModel = Product, session } = {},
 ) => {
   const decremented = [];
 
   for (const item of items) {
-    let product = null;
-    try {
-      product = await ProductModel.findById(item.id);
-    } catch {
-      product = null;
-    }
+    const product = await ProductModel.findById(item.id, null, { session });
 
     if (!product) {
-      await rollbackDecrements(decremented, ProductModel);
+      if (!session) await rollbackDecrements(decremented, ProductModel);
       return {
         ok: false,
         status: 409,
@@ -49,11 +44,11 @@ export const decrementOrderStock = async (
     const updated = await ProductModel.findOneAndUpdate(
       { _id: item.id, stock: { $gte: item.qty } },
       { $inc: { stock: -item.qty } },
-      { new: true },
+      { returnDocument: "after", session },
     );
 
     if (!updated) {
-      await rollbackDecrements(decremented, ProductModel);
+      if (!session) await rollbackDecrements(decremented, ProductModel);
       return {
         ok: false,
         status: 409,
@@ -69,22 +64,16 @@ export const decrementOrderStock = async (
 
 export const restoreOrderStock = async (
   items = [],
-  { ProductModel = Product } = {},
+  { ProductModel = Product, session } = {},
 ) => {
   for (const item of items) {
     if (!item?.id || !item?.qty) continue;
 
-    try {
-      await ProductModel.updateOne(
-        { _id: item.id, stock: { $type: "number" } },
-        { $inc: { stock: item.qty } },
-      );
-    } catch (err) {
-      logger.error("Stock restore failed", {
-        productId: String(item.id),
-        error: err.message,
-      });
-    }
+    await ProductModel.updateOne(
+      { _id: item.id, stock: { $type: "number" } },
+      { $inc: { stock: item.qty } },
+      { session },
+    );
   }
 };
 

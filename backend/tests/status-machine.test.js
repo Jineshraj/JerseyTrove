@@ -9,6 +9,7 @@ const createOrder = (paymentStatus) => ({
   orderId: "JT-TEST",
   paymentStatus,
   items: [{ id: "A", qty: 2, name: "A" }],
+  reservedItems: [{ id: "A", qty: 2 }],
   statusHistory: [],
   verifiedBy: "",
 });
@@ -120,6 +121,17 @@ describe("Order status state machine", () => {
       order.statusHistory[1].note,
       "Customer refunded via UPI",
     );
+  });
+
+  test("legacy direct UTR orders cannot create phantom stock", async () => {
+    const order = createOrder("PENDING_VERIFICATION");
+    delete order.reservedItems;
+    const stock = { A: 1 };
+    const result = await applyOrderStatus(order, "REJECTED", {
+      ProductModel: createFakeProductModel(stock),
+    });
+    assert.ok(result.ok);
+    assert.equal(stock.A, 1);
   });
 
   test("REJECTED is terminal", async () => {

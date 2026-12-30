@@ -1,6 +1,16 @@
 import jwt from "jsonwebtoken";
+import { hasAdminAccess } from "../utils/admin.js";
 import User from "../models/User.js";
 import { logger } from "../utils/logger.js";
+
+const getSessionUser = async (token) => {
+  const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+  const user = await User.findById(decoded.userId)
+    .select("_id name email sessionVersion adminVerifiedAt");
+  if (!user || decoded.sessionVersion !== user.sessionVersion) return null;
+  user.isAdmin = hasAdminAccess(user);
+  return user;
+};
 
 /**
  * Middleware to verify JWT authentication token
@@ -27,8 +37,7 @@ export const protect = async (req, res, next) => {
       });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
-    const user = await User.findById(decoded.userId).select("-password");
+    const user = await getSessionUser(token);
 
     if (!user) {
       return res.status(401).json({
@@ -72,8 +81,7 @@ export const optionalAuth = async (req, res, next) => {
       : null;
 
     if (token && process.env.JWT_SECRET) {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
-      const user = await User.findById(decoded.userId).select("-password");
+      const user = await getSessionUser(token);
       if (user) {
         req.userId = user._id;
         req.user = user;

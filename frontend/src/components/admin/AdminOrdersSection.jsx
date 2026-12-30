@@ -183,6 +183,7 @@ const AdminOrdersSection = () => {
           { key: "SHIPPED", label: "Shipped" },
           { key: "DELIVERED", label: "Delivered" },
           { key: "REJECTED", label: "Rejected" },
+          { key: "EXPIRED", label: "Expired" },
           { key: "ALL", label: `All Orders (${orders.length})` },
         ].map((tab) => (
           <button
@@ -284,7 +285,7 @@ const AdminOrdersSection = () => {
 
                   <div className="text-right">
                     <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
-                      Total Paid (UPI)
+                      Order total (UPI)
                     </p>
                     <p className="text-lg font-black text-slate-900">
                       ₹{order.totalAmount}

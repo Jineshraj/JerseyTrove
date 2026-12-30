@@ -13,6 +13,8 @@ import {
 } from "../middleware/rateLimiter.js";
 import { validatePassword } from "../utils/validation.js";
 
+import { isAdminEmail, hasAdminAccess } from "../utils/admin.js";
+
 const router = express.Router();
 
 const RESET_SUCCESS_MESSAGE =
@@ -20,17 +22,6 @@ const RESET_SUCCESS_MESSAGE =
 
 const REGISTER_SUCCESS_MESSAGE =
   "If registration was successful, please sign in with your email and password.";
-
-// Helper function to check if email is strictly in ADMIN_EMAILS env variable
-const isEmailAdmin = (email) => {
-  if (!email) return false;
-  const adminEmails = (process.env.ADMIN_EMAILS || "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  const cleanEmail = String(email).trim().toLowerCase();
-  return adminEmails.includes(cleanEmail);
-};
 
 // POST route for REGISTER new users
 router.post("/register", async (req, res) => {
@@ -63,14 +54,13 @@ router.post("/register", async (req, res) => {
 
     // Hash password with bcrypt
     const hashedPassword = await bcrypt.hash(password, 10);
-    const isAdminUser = isEmailAdmin(cleanEmail);
 
     // Create new User in MongoDB
     const newUser = new User({
       name: name.trim(),
       email: cleanEmail,
       password: hashedPassword,
-      isAdmin: isAdminUser,
+      isAdmin: false,
     });
 
     await newUser.save();
@@ -120,22 +110,12 @@ router.post("/login", loginLimiter, async (req, res) => {
         .json({ success: false, message: "Invalid credentials" });
     }
 
-    // Sync admin status strictly from ADMIN_EMAILS allowlist (both directions)
-    const shouldBeAdmin = isEmailAdmin(user.email);
-    if (shouldBeAdmin && !user.isAdmin) {
-      user.isAdmin = true;
-      await user.save();
-    } else if (!shouldBeAdmin && user.isAdmin) {
-      user.isAdmin = false;
-      await user.save();
-    }
-
     if (!process.env.JWT_SECRET) {
       throw new Error("JWT_SECRET is not configured");
     }
 
     // Sign JWT token
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, {
+    const token = jwt.sign({ userId: user._id, sessionVersion: user.sessionVersion }, process.env.JWT_SECRET, {
       expiresIn: "7d",
     });
 
@@ -146,7 +126,7 @@ router.post("/login", loginLimiter, async (req, res) => {
         _id: user._id,
         name: user.name,
         email: user.email,
-        isAdmin: user.isAdmin,
+        isAdmin: hasAdminAccess(user),
       },
       token,
     });
@@ -219,24 +199,34 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
 
     const hashedToken = crypto.createHash("sha256").update(String(token).trim()).digest("hex");
 
-    const user = await User.findOne({
+    const filter = {
       resetPasswordToken: hashedToken,
-      resetPasswordExpires: { $gt: Date.now() },
-    });
-
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid or expired password reset token",
-      });
+      resetPasswordExpires: { $gt: new Date() },
+    };
+    const account = await User.findOne(filter);
+    if (!account) {
+      return res.status(400).json({ success: false, message: "Invalid or expired password reset token" });
     }
 
-    // Hash new password with bcrypt
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    user.password = hashedPassword;
-    user.resetPasswordToken = null;
-    user.resetPasswordExpires = null;
-    await user.save();
+    // Consume the emailed token once and invalidate every previous session.
+    const password = await bcrypt.hash(newPassword, 10);
+    const admin = isAdminEmail(account.email);
+    const result = await User.updateOne(
+      { ...filter, _id: account._id, resetPasswordExpires: { $gt: new Date() } },
+      {
+        $set: {
+          password,
+          resetPasswordToken: null,
+          resetPasswordExpires: null,
+          adminVerifiedAt: admin ? new Date() : null,
+          isAdmin: admin,
+        },
+        $inc: { sessionVersion: 1 },
+      },
+    );
+    if (!result.modifiedCount) {
+      return res.status(400).json({ success: false, message: "Invalid or expired password reset token" });
+    }
 
     return res.status(200).json({
       success: true,
@@ -281,8 +271,20 @@ router.post("/change-password", protect, loginLimiter, async (req, res) => {
         .json({ success: false, message: "Current password is incorrect" });
     }
 
-    user.password = await bcrypt.hash(newPassword, 10);
-    await user.save();
+    const result = await User.updateOne(
+      { _id: user._id, password: user.password },
+      {
+        $set: {
+          password: await bcrypt.hash(newPassword, 10),
+          resetPasswordToken: null,
+          resetPasswordExpires: null,
+        },
+        $inc: { sessionVersion: 1 },
+      },
+    );
+    if (!result.modifiedCount) {
+      return res.status(401).json({ success: false, message: "Please sign in again" });
+    }
 
     return res.status(200).json({
       success: true,

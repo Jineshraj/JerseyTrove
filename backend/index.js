@@ -3,14 +3,17 @@ import mongoose from "mongoose";
 import dotenv from "dotenv";
 import cors from "cors";
 import helmet from "helmet";
+import { isSmtpConfigured } from "./services/mailer.service.js";
 import { globalLimiter } from "./middleware/rateLimiter.js";
 import productRoutes from "./routes/product.route.js";
 import userRoutes from "./routes/user.route.js";
+import Order from "./models/Orders.js";
+import { expireReservations } from "./services/reservation.service.js";
 import orderRoutes from "./routes/order.route.js";
 import { initTelegramBot, stopTelegramBot } from "./services/telegram.service.js";
 import { logger, requestLogger } from "./utils/logger.js";
 
-dotenv.config();
+if (process.env.NODE_ENV !== "test") dotenv.config();
 
 const fatal = (message) => {
   logger.error(message);
@@ -37,6 +40,18 @@ if (
   !(process.env.CORS_ORIGIN || "").trim()
 ) {
   fatal("FATAL: CORS_ORIGIN must be set when NODE_ENV is production.");
+}
+
+if (process.env.NODE_ENV === "production") {
+  if (!isSmtpConfigured() || !Number(process.env.SMTP_PORT)) {
+    fatal("FATAL: SMTP is required for password reset and admin verification.");
+  }
+  if (!process.env.ADMIN_EMAILS?.split(",").some((entry) => entry.trim())) {
+    fatal("FATAL: Set ADMIN_EMAILS to a store owner inbox.");
+  }
+  if (Buffer.byteLength(process.env.JWT_SECRET) < 32) {
+    fatal("FATAL: Set JWT_SECRET to a random secret of at least 32 bytes.");
+  }
 }
 
 // Optional error tracking. The SDK is not required; structured logs are the
@@ -68,6 +83,8 @@ const initErrorTracking = async () => {
 const Sentry = await initErrorTracking();
 
 const app = express();
+let ready = false;
+let expiryTimer;
 
 // Only enable proxy trust when deployed behind Railway/Render (one trusted proxy).
 if (process.env.TRUST_PROXY === "1") {
@@ -100,12 +117,17 @@ app.get("/", (req, res) => {
 // Unauthenticated liveness/readiness probe. A live server with a dead database
 // must not report healthy.
 app.get("/health", (req, res) => {
-  const connected = mongoose.connection.readyState === 1;
+  const connected = ready && mongoose.connection.readyState === 1;
   return res.status(connected ? 200 : 503).json({
     ok: connected,
     db: connected ? "connected" : "disconnected",
     uptime: Number(process.uptime().toFixed(3)),
   });
+});
+
+app.use("/api", (req, res, next) => {
+  if (!ready) return res.status(503).json({ success: false, message: "Store starting up" });
+  next();
 });
 
 // Mounted Routes
@@ -158,9 +180,8 @@ app.use((err, req, res, next) => {
 
 // Start accepting requests first so /health can report the database state,
 // then connect with exponential backoff instead of exiting on a blip.
-const server = app.listen(PORT, () => {
-  logger.info("Server listening", { port: Number(PORT) });
-  initTelegramBot();
+const server = app.listen(PORT, process.env.NODE_ENV === "test" ? "127.0.0.1" : undefined, () => {
+  logger.info("Server listening", { port: server.address().port });
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -171,6 +192,12 @@ const connectWithRetry = async () => {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       await mongoose.connect(process.env.MONGO_URI);
+      const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+      if (!hello.setName && hello.msg !== "isdbgrid") {
+        throw new Error("Checkout requires a replica set or sharded cluster");
+      }
+      await Order.init();
+      await expireReservations();
       logger.info("MongoDB connected", { attempt });
       return true;
     } catch (err) {
@@ -190,9 +217,20 @@ const connectWithRetry = async () => {
 };
 
 connectWithRetry().then((connected) => {
-  if (!connected) {
-    process.exit(1);
-  }
+  if (!connected) process.exit(1);
+  ready = true;
+  initTelegramBot();
+  if (process.env.NODE_ENV === "test") return;
+  const sweep = async () => {
+    try {
+      await expireReservations();
+    } catch (err) {
+      logger.error("Reservation expiry failed", { error: err.message });
+    } finally {
+      if (!shuttingDown) expiryTimer = setTimeout(sweep, 30000).unref();
+    }
+  };
+  expiryTimer = setTimeout(sweep, 30000).unref();
 });
 
 let shuttingDown = false;
@@ -200,6 +238,8 @@ let shuttingDown = false;
 const shutdown = async (signal) => {
   if (shuttingDown) return;
   shuttingDown = true;
+  ready = false;
+  clearTimeout(expiryTimer);
   logger.info("Graceful shutdown started", { signal });
 
   const forceExit = setTimeout(() => {

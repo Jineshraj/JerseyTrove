@@ -10,7 +10,7 @@ handling mismatches, and reconciling the day's takings.
 Customer clicks "Proceed to Pay"
         │
         ▼
-Order created as AWAITING_PAYMENT (server-returned order ID, no Telegram alert)
+AWAITING_PAYMENT reserves tracked stock for 15 minutes before the QR appears
         │
         ▼
 Customer scans the local UPI QR and pays
@@ -32,27 +32,23 @@ Status meanings:
 
 | Status | Meaning |
 | --- | --- |
-| `AWAITING_PAYMENT` | Customer started checkout but has not submitted a UTR. Not paid yet; never confirm these. |
+| `AWAITING_PAYMENT` | No UTR yet. A transfer may already have happened. Never approve this state. |
+| `EXPIRED` | The hold ended and stock was released. Check for late transfers. |
 | `PENDING_VERIFICATION` | Customer submitted a UTR. Payment is waiting for admin verification. |
 | `CONFIRMED` | Admin matched the UTR to a payment. Order can be packed. |
 | `REJECTED` | Payment could not be verified, or a refund was issued. |
 | `SHIPPED` | Order handed to the courier. |
 | `DELIVERED` | Customer received the order. |
 
-The cart is only cleared after the UTR is submitted successfully. If a customer
-closes the QR modal before submitting a UTR, the order stays `AWAITING_PAYMENT`
-and can be updated when they click "Proceed to Pay" again.
+Each signed-in account may hold one order at a time. The order is fixed for 15 minutes, including its address, products and total. Customers can reopen **My Orders → Resume payment or enter UTR** even after refreshing or changing devices. If they already paid they should enter the reference without paying again. A saved UTR moves the order to verification and keeps the reserved inventory. Rejection returns the tracked units once.
+
+The server checks overdue holds at startup and every 30 seconds. Expiry also applies when submitting a reference. For a late payment, follow section 4. Review legacy orders without a reservation separately. A blank product stock field still means untracked inventory. Enter quantities for limited items before listing them.
 
 Implementation note: the payment QR is generated locally in the customer's
 browser with `qraft-upi-qr`. No order ID, amount, or UPI ID is sent to a
 third-party QR service.
 
-Guest-order access note: an order placed while signed out stores the checkout
-email. Signing in later with that same email shows the order in `/orders`.
-This is intentional convenience, not proof that the signed-in user owns the
-inbox. If a customer changes email or mistypes it, use the order ID and UTR to
-find the order in the admin dashboard instead of asking them to create a second
-account. Never treat email match alone as payment verification.
+Order history and payment confirmation require the account that created the order. Delivery email does not establish ownership. Legacy guest orders remain visible to admins only.
 
 ## 2. Accept / reject in the dashboard and via Telegram
 
@@ -98,19 +94,12 @@ Do **not** confirm the order.
 Never accept an order just because a UTR was typed — the UTR must exist as a
 real payment in the UPI app.
 
-## 4. Payment exists but no order
+## 4. Payment exists without a usable reservation
 
-This should not happen after the Phase 2 flow (the order is created before the
-QR is shown), but if it does:
-
-1. Search the UPI app for the payment and note the note/remarks field (`tn=`),
-   which contains the order ID (`JT-…`), plus the amount and time.
-2. Search the database / admin dashboard for that order ID.
-3. If no order exists, create it manually with the correct customer details,
-   items, and total, and attach the UTR.
-4. Record the incident (date, UTR, amount, customer, what went wrong) in your ops
-   log so it can be reviewed.
-5. Confirm the order only after the manual order and UTR are both in place.
+1. Match the credit in the receiving bank or UPI app to the reference, amount, time and order ID. Check the dashboard for an existing UTR and include the Expired tab.
+2. If the hold is still active, ask the customer to submit the reference from My Orders. Do not request another transfer.
+3. If the order is missing, expired or predates holds, record the incident. Never edit the database to force confirmation. Verify the original transfer and reconcile or refund it before inviting the customer to start a new checkout.
+4. Record the outcome, including any refund reference, in the reconciliation log.
 
 ## 5. Duplicate UTR submitted on two orders
 
@@ -147,9 +136,7 @@ Run this at close of business:
    matched payments equals the total of verified orders.
 3. **Telegram alerts** — Check the admin chat for any order alerts that were not
    acted on. Every `PENDING_VERIFICATION` order should already have an alert.
-4. **AWAITING_PAYMENT** — Review orders still awaiting payment. If a matching
-   payment exists with no submitted UTR, contact the customer to submit it or
-   attach it manually (see section 4).
+4. Review awaiting and expired orders for unmatched transfers and follow section 4.
 5. **Duplicates** — Check for repeated UTRs or duplicate order IDs; the unique
    indexes should prevent them, but investigate any warnings.
 6. **Refunds** — Make sure every refund is marked `REJECTED` and noted.

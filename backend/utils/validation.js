@@ -65,9 +65,9 @@ export const isValidStockValue = (value) =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 export const validateItemQuantity = (value) => {
-  const qty = Number.parseInt(value, 10);
+  const qty = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
 
-  if (!Number.isFinite(qty) || Number.isNaN(qty) || qty < 1) {
+  if (!Number.isInteger(qty) || qty < 1) {
     return { ok: false, message: "Quantity must be a positive integer" };
   }
 

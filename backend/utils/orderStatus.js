@@ -3,6 +3,7 @@ import { restoreOrderStock } from "../services/stock.service.js";
 
 export const ORDER_STATUSES = [
   "AWAITING_PAYMENT",
+  "EXPIRED",
   "PENDING_VERIFICATION",
   "CONFIRMED",
   "REJECTED",
@@ -17,6 +18,7 @@ const TRANSITIONS = {
   SHIPPED: ["DELIVERED"],
   DELIVERED: [],
   REJECTED: [],
+  EXPIRED: [],
 };
 
 export const canTransition = (from, to) =>
@@ -30,6 +32,7 @@ export const applyOrderStatus = async (
     note = "",
     allowAwaitingConfirm = false,
     ProductModel,
+    session,
   } = {},
 ) => {
   const current = order.paymentStatus;
@@ -82,8 +85,9 @@ export const applyOrderStatus = async (
     ["PENDING_VERIFICATION", "CONFIRMED"].includes(current)
   ) {
     await restoreOrderStock(
-      order.items,
-      ProductModel ? { ProductModel } : undefined,
+      order.reservedItems ?? (order.statusHistory?.some((entry) =>
+        entry.status === "PENDING_VERIFICATION") ? order.items : []),
+      { ProductModel, session },
     );
   }
 

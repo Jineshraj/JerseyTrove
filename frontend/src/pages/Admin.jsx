@@ -148,6 +148,7 @@ const Admin = () => {
     setFormData({
       ...initialForm,
       ...jersey,
+      expectedStock: jersey.stock ?? null,
       images: imageList,
       lastVerifiedDate: formattedDate,
     });
@@ -253,6 +254,7 @@ const Admin = () => {
         team: formData.team?.trim() || "Football Club",
         price: numericPrice,
         stock: hasStockValue ? numericStock : null,
+        ...(editingId ? { expectedStock: formData.expectedStock } : {}),
         sizes: Array.isArray(formData.sizes) && formData.sizes.length > 0 ? formData.sizes : ["S", "M", "L", "XL"],
         quality: formData.quality || "Sublimation",
         collarType: formData.collarType || "Round Neck",

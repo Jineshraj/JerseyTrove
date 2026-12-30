@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Package, Clock, CheckCircle2, Truck, ArrowRight, RefreshCw, XCircle } from "lucide-react";
+import OrderPayment from "../components/checkout/OrderPayment";
+import { useCart } from "../context/CartContext";
 import ProductImage from "../components/common/ProductImage";
 import { useAuth } from "../context/auth";
 import { apiFetch } from "../utils/api";
@@ -15,6 +17,8 @@ const formatAmount = (value) =>
 
 const Orders = () => {
   const { user } = useAuth();
+  const { cartItems, clearCart } = useCart();
+  const [resuming, setResuming] = useState(null);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -34,7 +38,7 @@ const Orders = () => {
       setAuthError(false);
 
       const res = await apiFetch(
-        `/api/orders?page=${pageNum}&limit=${PAGE_SIZE}`,
+        `/api/orders?mine=true&page=${pageNum}&limit=${PAGE_SIZE}`,
       );
 
       if (res.status === 401) {
@@ -78,6 +82,8 @@ const Orders = () => {
 
   const getStatusBadge = (status) => {
     const s = (status || "PENDING_VERIFICATION").toUpperCase();
+    if (s === "EXPIRED") return <span className="font-bold text-slate-600">Reservation expired</span>;
+    if (s === "DELIVERED") return <span className="font-bold text-emerald-700">Delivered</span>;
     if (s.includes("CONFIRM")) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-600 border border-emerald-500/20">
@@ -134,6 +140,22 @@ const Orders = () => {
             <span>Refresh Status</span>
           </button>
         </div>
+
+        {resuming && (
+          <OrderPayment
+            order={resuming}
+            resume
+            onClose={() => setResuming(null)}
+            onSubmitted={() => {
+              const matches = (item, line) =>
+                (item._id || item.id) === line.id && item.size === line.size && item.qty === line.qty;
+              if (cartItems.length === resuming.items.length &&
+                  cartItems.every((item, i) => matches(item, resuming.items[i]))) clearCart();
+              setResuming(null);
+              fetchOrders(1);
+            }}
+          />
+        )}
 
         {/* Orders Content */}
         {authError ? (
@@ -228,6 +250,22 @@ const Orders = () => {
                     </div>
                   </div>
 
+                  {order.paymentStatus === "AWAITING_PAYMENT" && order.activeHold && (
+                    <div className="my-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-4">
+                      <p className="text-sm">Already paid? Submit the UTR from your payment app. Do not pay again.</p>
+                      <button type="button" onClick={() => setResuming(order)}
+                        className="bg-black px-5 py-3 text-sm font-bold text-white">
+                        Resume payment or enter UTR
+                      </button>
+                    </div>
+                  )}
+                  {(order.paymentStatus === "EXPIRED" ||
+                    (order.paymentStatus === "AWAITING_PAYMENT" && !order.activeHold)) && (
+                    <p className="my-4 bg-amber-50 p-4 text-sm">
+                      This order has no active reservation. If you paid, contact support with your order ID and UTR. Do not pay again.
+                    </p>
+                  )}
+
                   {/* Items List */}
                   <div className="divide-y divide-slate-100">
                     {(order.items || []).map((item, idx) => (
@@ -266,7 +304,7 @@ const Orders = () => {
                       {order.customer?.state} - {order.customer?.pincode}
                     </div>
                     <div className="text-right">
-                      <span className="text-slate-400 uppercase tracking-wider font-semibold">Total Paid: </span>
+                      <span className="text-slate-400 uppercase tracking-wider font-semibold">Order total: </span>
                       <span className="text-base font-black text-slate-900">
                         {formatAmount(order.totalAmount ?? order.subtotal)}
                       </span>

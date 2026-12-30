@@ -23,6 +23,8 @@ const userSchema = new mongoose.Schema(
       minlength: [8, "Password must be at least 8 characters long"],
       maxlength: [72, "Password must be 72 characters or fewer"],
     },
+    sessionVersion: { type: Number, default: 0 },
+    adminVerifiedAt: { type: Date, default: null },
     isAdmin: {
       type: Boolean,
       default: false,

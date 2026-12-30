@@ -11,6 +11,7 @@
   },
   "scripts": {
     "test": "node --test",
+    "test:e2e": "node scripts/checkout-e2e.mjs",
     "start": "node index.js",
     "dev": "nodemon index.js"
   },
@@ -28,6 +29,8 @@
     "telegraf": "^4.16.3"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14"
+    "mongodb-memory-server-core": "^12.1.0",
+    "nodemon": "^3.1.14",
+    "playwright-core": "^1.66.1"
   }
 }

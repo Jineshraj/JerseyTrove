@@ -2,7 +2,7 @@ import { Telegraf } from "telegraf";
 import Product from "../models/Products.js";
 import { uploadBufferToCloudinary } from "./cloudinary.service.js";
 import { parseJerseyText } from "./textParser.service.js";
-import { applyOrderStatus } from "../utils/orderStatus.js";
+import { updateOrderStatus } from "./reservation.service.js";
 import { logger } from "../utils/logger.js";
 
 let bot = null;
@@ -174,7 +174,7 @@ export const sendTelegramOrderNotification = async (order) => {
     `👕 <b>Kits Ordered</b>:\n${itemsList}\n\n` +
     `💰 <b>Subtotal</b>: ₹${escapeHtml(order.subtotal)}\n` +
     `🚚 <b>Shipping</b>: ₹${escapeHtml(order.shippingFee)}\n` +
-    `💵 <b>TOTAL PAID (UPI)</b>: <b>₹${escapeHtml(order.totalAmount)}</b>\n` +
+    `💵 <b>ORDER TOTAL (UPI)</b>: <b>₹${escapeHtml(order.totalAmount)}</b>\n` +
     (order.upiUtr
       ? `🔢 <b>UPI UTR / Txn Ref</b>: <code>${escapeHtml(order.upiUtr)}</code>\n\n`
       : "\n") +
@@ -311,15 +311,8 @@ export const initTelegramBot = () => {
         const orderId = data.replace(isAccept ? "accept_" : "reject_", "");
 
         try {
-          const Order = (await import("../models/Orders.js")).default;
-          const order = await Order.findOne({ orderId });
-
-          if (!order) {
-            return ctx.answerCbQuery(`Order ${orderId} not found.`);
-          }
-
-          const result = await applyOrderStatus(
-            order,
+          const result = await updateOrderStatus(
+            { orderId },
             isAccept ? "CONFIRMED" : "REJECTED",
             { by: "TELEGRAM_BOT" },
           );
@@ -327,8 +320,6 @@ export const initTelegramBot = () => {
           if (!result.ok) {
             return ctx.answerCbQuery(result.message);
           }
-
-          await order.save();
 
           await ctx.answerCbQuery(
             isAccept ? `✅ Order ${orderId} ACCEPTED!` : `❌ Order ${orderId} REJECTED.`

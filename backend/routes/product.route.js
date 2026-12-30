@@ -257,11 +257,23 @@ router.put("/:id", protect, adminOnly, async (req, res) => {
   }
 
   try {
-    const updatedJersey = await Product.findByIdAndUpdate(id, sanitizedUpdate, {
+    // An admin edit opened before checkout must never overwrite a newer hold.
+    const filter = { _id: id };
+    if (sanitizedUpdate.stock !== undefined) {
+      const { expectedStock } = req.body;
+      if (expectedStock !== null && !isValidStockValue(expectedStock)) {
+        return res.status(400).json({ success: false, message: "Refresh the product before editing stock." });
+      }
+      filter.stock = expectedStock;
+    }
+    const updatedJersey = await Product.findOneAndUpdate(filter, sanitizedUpdate, {
       returnDocument: "after",
       runValidators: true,
     });
 
+    if (!updatedJersey && sanitizedUpdate.stock !== undefined) {
+      return res.status(409).json({ success: false, message: "Stock changed. Refresh products before editing." });
+    }
     if (!updatedJersey) {
       return res.status(404).json({
         success: false,

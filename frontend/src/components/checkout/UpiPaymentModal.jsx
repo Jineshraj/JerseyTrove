@@ -91,6 +91,7 @@ const UpiPaymentModal = ({
   onClose,
   orderData,
   orderReady = false,
+  resume = false,
   createError = "",
   confirmError = null,
   onPaymentSubmitted,
@@ -105,9 +106,22 @@ const UpiPaymentModal = ({
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configReloadKey, setConfigReloadKey] = useState(0);
   const [upiUtr, setUpiUtr] = useState("");
-  const [fallbackOrderId] = useState(
-    () => `JT-${Math.floor(1000 + Math.random() * 9000)}`,
-  );
+  const [showPayment, setShowPayment] = useState(!resume);
+  const [now, setNow] = useState(() => Date.now());
+  const expiresAt = Date.parse(orderData?.reservationExpiresAt);
+  const expired = orderReady && (!orderData?.activeHold || !Number.isFinite(expiresAt) || now >= expiresAt);
+
+  useEffect(() => {
+    if (!open || !orderReady || expired) return;
+    const tick = () => setNow(Date.now());
+    const timer = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [open, orderReady, expired]);
+
   const [qrState, setQrState] = useState({ key: null, url: null });
 
   useEffect(() => {
@@ -137,17 +151,16 @@ const UpiPaymentModal = ({
       }
     };
 
-    if (open) {
+    if (open && showPayment && !expired) {
       setConfigError("");
       setSelectedUpiId("");
       setConfigLoaded(false);
       fetchUpiConfig();
-      setUpiUtr("");
     }
-  }, [open, configReloadKey]);
+  }, [open, configReloadKey, showPayment, expired]);
 
   const upiId = selectedUpiId;
-  const orderId = orderData?.orderId || fallbackOrderId;
+  const orderId = orderData?.orderId;
   const totalAmount = orderData?.totalAmount;
   const qrKey = `${selectedUpiId}:${orderId}:${totalAmount}`;
   const qrDataUrl = qrState.key === qrKey ? qrState.url : null;
@@ -156,7 +169,7 @@ const UpiPaymentModal = ({
   useEffect(() => {
     let cancelled = false;
 
-    if (!open || !orderReady || !selectedUpiId || !orderId || !totalAmount) {
+    if (!open || !showPayment || expired || !orderReady || !selectedUpiId || !orderId || !totalAmount) {
       return undefined;
     }
 
@@ -187,11 +200,23 @@ const UpiPaymentModal = ({
     return () => {
       cancelled = true;
     };
-  }, [open, orderReady, selectedUpiId, orderId, totalAmount, qrKey]);
+  }, [open, showPayment, expired, orderReady, selectedUpiId, orderId, totalAmount, qrKey]);
 
   if (!open || !orderData) return null;
 
-  if (!configLoaded) {
+  if (expired) {
+    return (
+      <DialogShell onClose={onClose}>
+        <div className="space-y-4 p-8 text-center">
+          <h3 className="text-lg font-black">Reservation expired</h3>
+          <p>Do not pay for #{orderId}. If you already paid, contact support with this order ID and your UTR.</p>
+          <button className="bg-black px-6 py-3 text-white" onClick={onClose}>Close</button>
+        </div>
+      </DialogShell>
+    );
+  }
+
+  if (showPayment && !configLoaded) {
     return (
       <DialogShell onClose={onClose}>
         <div className="p-8 text-center text-sm font-semibold text-slate-500">
@@ -201,7 +226,7 @@ const UpiPaymentModal = ({
     );
   }
 
-  if (configError || !selectedUpiId) {
+  if (showPayment && (configError || !selectedUpiId)) {
     return (
       <DialogShell onClose={onClose}>
         <div className="p-8 text-center">
@@ -274,9 +299,9 @@ const UpiPaymentModal = ({
             {createError}
           </p>
           <p className="mt-2 text-xs text-slate-400">
-            Nothing has been charged. Retry to create order{" "}
+            Check My Orders before retrying order{" "}
             <span className="font-mono font-bold text-slate-600">#{orderId}</span>{" "}
-            and continue payment.
+            to avoid paying twice.
           </p>
           <div className="mt-6 flex flex-col gap-2 sm:flex-row">
             <button
@@ -310,12 +335,12 @@ const UpiPaymentModal = ({
     );
   }
 
-  const upiUri = buildUPIString({
+  const upiUri = showPayment ? buildUPIString({
     upiId,
     payee: "JerseyTrove",
     amount: totalAmount,
     note: orderId,
-  });
+  }) : "";
 
   const handleCopyUpi = () => {
     navigator.clipboard.writeText(upiId);
@@ -386,7 +411,7 @@ const UpiPaymentModal = ({
                 <AlertCircle size={24} />
               </div>
               <h3 className="text-center text-lg font-black text-slate-900">
-                Payment received, order not saved
+                Could not confirm your payment reference
               </h3>
               <p className="text-center text-sm font-medium text-slate-500">
                 {confirmError.message ||
@@ -401,7 +426,7 @@ const UpiPaymentModal = ({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold uppercase tracking-wider text-slate-400">
-                    Amount Paid
+                    Order total
                   </span>
                   <span className="font-bold text-slate-900">
                     ₹{Number(totalAmount).toLocaleString("en-IN")}
@@ -417,8 +442,7 @@ const UpiPaymentModal = ({
                 </div>
               </div>
               <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
-                Your payment was received but the order could not be saved. Retry,
-                or contact support with the UTR above.
+                Do not pay again. Check My Orders or contact support with the UTR above.
               </p>
               <button
                 onClick={handleRetryConfirm}
@@ -441,6 +465,14 @@ const UpiPaymentModal = ({
                 </p>
               </div>
 
+              <p className="text-sm font-bold text-slate-700">
+                #{orderId} · Reserved for {Math.ceil((expiresAt - now) / 60000)} more min
+              </p>
+              <p className="text-xs text-slate-600">
+                Submit your UTR before the hold expires. You can resume from My Orders.
+              </p>
+              {showPayment ? (
+              <>
               {/* If Multiple UPI IDs configured in .env, offer selector */}
               {upiList.length > 1 && (
                 <div className="text-left bg-slate-50 p-3 rounded-2xl border border-slate-200">
@@ -518,14 +550,24 @@ const UpiPaymentModal = ({
                 </div>
               </div>
 
+              </>
+              ) : (
+                <div className="space-y-3 rounded-xl bg-amber-50 p-4 text-sm">
+                  <p>If you already paid, enter your UTR below. Do not pay again.</p>
+                  <button type="button" onClick={() => setShowPayment(true)} className="font-bold underline">
+                    I haven’t paid yet. Show QR code
+                  </button>
+                </div>
+              )}
               {/* Required UTR Input */}
               <div className="pt-2 text-left space-y-1.5 border-t border-slate-100">
-                <label className="block text-xs font-bold text-slate-700 flex items-center gap-1">
+                <label htmlFor="upi-utr" className="block text-xs font-bold text-slate-700 flex items-center gap-1">
                   <Hash size={14} /> 12-Digit UPI Transaction ID / UTR{" "}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
+                  id="upi-utr"
                   inputMode="numeric"
                   pattern="[0-9]{12}"
                   value={upiUtr}

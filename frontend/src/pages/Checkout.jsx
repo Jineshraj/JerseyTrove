@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import InputField from "../components/common/InputField";
 import ProductImage from "../components/common/ProductImage";
 import { useCart } from "../context/CartContext";
-import UpiPaymentModal from "../components/checkout/UpiPaymentModal";
+import OrderPayment from "../components/checkout/OrderPayment";
 import { apiFetch } from "../utils/api";
 
 const INDIAN_STATES = [
@@ -47,7 +47,7 @@ const INDIAN_STATES = [
 ];
 
 const createClientOrderId = () =>
-  `JT-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  `JT-${crypto.randomUUID().slice(-12).toUpperCase()}`;
 
 const buildOrderItems = (cartItems) =>
   cartItems.map((item) => ({
@@ -87,7 +87,6 @@ const Checkout = () => {
   const [serverOrder, setServerOrder] = useState(null);
   const [createPayload, setCreatePayload] = useState(null);
   const [createError, setCreateError] = useState("");
-  const [confirmError, setConfirmError] = useState(null);
 
   const [quote, setQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -310,7 +309,6 @@ const Checkout = () => {
     setPendingOrderData(orderPayload);
     setServerOrder(null);
     setCreateError("");
-    setConfirmError(null);
     setIsUpiModalOpen(true);
 
     await submitOrder(orderPayload);
@@ -325,49 +323,6 @@ const Checkout = () => {
     if (!createPayload) return;
     setCreateError("");
     await submitOrder(createPayload);
-  };
-
-  const handlePaymentSubmitted = async (upiUtr) => {
-    if (!serverOrder) {
-      setCreateError("Order is not ready yet. Please retry creating the order.");
-      return;
-    }
-
-    const orderRef = serverOrder._id || serverOrder.orderId;
-
-    try {
-      const response = await apiFetch(`/api/orders/${orderRef}/confirm`, {
-        method: "PATCH",
-        body: JSON.stringify({ upiUtr }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        setConfirmError({
-          message:
-            result.message ||
-            "Payment received, but the order could not be saved. Please retry.",
-          upiUtr,
-        });
-        return;
-      }
-
-      toast.success("Payment submitted! Verification in progress (3-5 mins).");
-      setConfirmError(null);
-      clearCart();
-      setIsUpiModalOpen(false);
-      navigate("/orders");
-    } catch (err) {
-      console.error("Payment confirm error:", err);
-      setConfirmError({
-        message:
-          err.name === "TimeoutError"
-            ? "Request timed out while saving your order. Your payment may have been received — retry or contact support with your UTR."
-            : "Network error. Your payment was received but the order could not be saved.",
-        upiUtr,
-      });
-    }
   };
 
   if (cartItems.length === 0) {
@@ -415,6 +370,9 @@ const Checkout = () => {
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             Checkout
           </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Already started payment? <Link to="/orders" className="font-bold underline">Resume in My Orders</Link>. If you paid, submit your UTR there. Do not pay twice.
+          </p>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
@@ -661,17 +619,19 @@ const Checkout = () => {
       </div>
 
       {/* UPI Payment Intent & QR Modal */}
-      <UpiPaymentModal
-        open={isUpiModalOpen}
-        onClose={() => setIsUpiModalOpen(false)}
-        orderData={pendingOrderData}
-        orderReady={Boolean(serverOrder)}
-        createError={createError}
-        confirmError={confirmError}
-        onPaymentSubmitted={handlePaymentSubmitted}
-        onRetryCreate={handleRetryCreate}
-        onRetryConfirm={handlePaymentSubmitted}
-      />
+      {isUpiModalOpen && (
+        <OrderPayment
+          order={serverOrder}
+          orderData={pendingOrderData}
+          onClose={() => setIsUpiModalOpen(false)}
+          createError={createError}
+          onRetryCreate={handleRetryCreate}
+          onSubmitted={() => {
+            clearCart();
+            navigate("/orders");
+          }}
+        />
+      )}
     </div>
   );
 };

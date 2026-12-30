@@ -48,7 +48,8 @@ A full-stack MERN e-commerce application built for a football kit and retro jers
 - **MongoDB Atlas Auth**: User registration and login using `bcryptjs` password hashing and 7-day `JWT` tokens signed with HS256.
 - **Password policy**: 8–72 characters with a shared common-password blocklist on registration, reset, and the protected change-password endpoint.
 - **Anti-enumeration registration**: new and existing emails receive the same tokenless response; the client sends the user to sign in afterwards.
-- **Admin access**: the `/admin` area is limited to emails listed in `ADMIN_EMAILS` in `backend/.env`, and the route re-verifies the session against `GET /api/users/me` instead of trusting localStorage.
+- **Admin access** requires both an address in `ADMIN_EMAILS` and a completed email password reset for that address. Set up SMTP before onboarding the owner. Password changes and resets revoke existing sessions.
+- **Checkout** requires sign-in. A MongoDB transaction reserves tracked stock for 15 minutes before displaying a QR. Customers can resume in My Orders. Late transfers need manual reconciliation.
 - **Protected Route Guards**: Blocks unauthenticated or non-admin URL access with automatic redirect to `/login`.
 - **Self-Service Password Reset**: Dedicated `/forgot-password` flow to update password hashes in MongoDB.
 
@@ -233,10 +234,11 @@ npm run dev:frontend
 ### Verification commands
 
 ```bash
-npm run test:backend     # node --test (30 tests)
+npm run test:backend     # unit tests and temporary replica set integration tests
 npm run test:frontend    # Vitest
 npm run lint:frontend    # ESLint, must be 0 errors / 0 warnings
 npm run verify           # lint + frontend tests + backend tests
+npm run test:e2e --prefix backend  # mobile checkout in local Chrome
 ```
 
 A production frontend build requires a non-localhost `VITE_API_URL`:
@@ -248,7 +250,7 @@ $env:VITE_API_URL="https://api.example.com"; npm run build:frontend
 `npm run dev:frontend` is not affected by the prebuild environment check.
 
 See `DEPLOY.md` for Vercel/Railway deployment and `OPS.md` for the manual UPI
-runbook, refunds, guest-order email matching, and reconciliation.
+runbook, refunds, reservation expiry and payment recovery, and reconciliation.
 
 ---
 

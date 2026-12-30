@@ -3,7 +3,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import Order from "../models/Orders.js";
 import Product from "../models/Products.js";
-import { protect, adminOnly, optionalAuth } from "../middleware/protect.js";
+import { protect, adminOnly } from "../middleware/protect.js";
 import { notifyOrderWithRetry } from "../services/telegram.service.js";
 import { logger } from "../utils/logger.js";
 import {
@@ -12,10 +12,8 @@ import {
   validateItemQuantity,
 } from "../utils/validation.js";
 import { applyOrderStatus } from "../utils/orderStatus.js";
-import {
-  decrementOrderStock,
-  restoreOrderStock,
-} from "../services/stock.service.js";
+import { decrementOrderStock } from "../services/stock.service.js";
+import { expireReservation, HOLD_MS, updateOrderStatus } from "../services/reservation.service.js";
 
 const router = express.Router();
 
@@ -35,41 +33,29 @@ export const calculateShippingFee = (state) => {
   }
 };
 
-// Cryptographically secure Order ID generator
-const generateUniqueOrderId = async () => {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const randomHex = crypto.randomBytes(4).toString("hex").toUpperCase();
-    const candidateId = `JT-${randomHex}`;
-    const exists = await Order.findOne({ orderId: candidateId });
-    if (!exists) {
-      return candidateId;
-    }
-  }
-  throw new Error("Failed to generate a unique order ID");
-};
-
 // Shared item verification used by both the quote endpoint and order creation
-const verifyOrderItems = async (items) => {
-  if (!items || !Array.isArray(items) || items.length === 0) {
+const verifyOrderItems = async (items, session = null) => {
+  if (!items || !Array.isArray(items) || items.length === 0 || items.length > 50) {
     return {
       ok: false,
-      message: "Order must contain at least one item",
+      message: "Order must contain between 1 and 50 items",
     };
   }
 
   let verifiedSubtotal = 0;
   const verifiedItems = [];
+  const requested = new Map();
 
   for (const item of items) {
-    const productId = item.id || item._id;
-    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
+    const productId = item?.id || item?._id;
+    if (!productId || !mongoose.isObjectIdOrHexString(productId)) {
       return {
         ok: false,
         message: `Invalid product ID: ${productId}`,
       };
     }
 
-    const product = await Product.findById(productId);
+    const product = await Product.findById(productId).session(session);
     if (!product) {
       return {
         ok: false,
@@ -87,7 +73,10 @@ const verifyOrderItems = async (items) => {
     }
     const qty = qtyCheck.qty;
 
-    const stockCheck = checkStock(product.stock, qty);
+    const key = String(product._id);
+    const quantity = (requested.get(key) || 0) + qty;
+    requested.set(key, quantity);
+    const stockCheck = checkStock(product.stock, quantity);
     if (!stockCheck.ok) {
       return {
         ok: false,
@@ -117,7 +106,7 @@ const verifyOrderItems = async (items) => {
       price: serverPrice,
       qty,
       size: selectedSize,
-      image: product.images?.[0] || item.image || "",
+      image: product.images?.[0] || "",
     });
   }
 
@@ -136,24 +125,24 @@ const normalizeCustomer = (customer) => ({
   state: customer.state.trim(),
 });
 
-const hasRequiredCustomerFields = (customer) =>
-  Boolean(
-    customer &&
-      customer.fullName?.trim() &&
-      customer.email?.trim() &&
-      customer.primaryPhone?.trim() &&
-      customer.streetColony?.trim() &&
-      customer.cityTown?.trim() &&
-      customer.pincode?.trim() &&
-      customer.state?.trim(),
-  );
+const hasRequiredCustomerFields = (customer) => {
+  const required = ["fullName", "email", "primaryPhone", "streetColony", "cityTown", "pincode", "state"];
+  if (!customer || !required.every((field) =>
+    typeof customer[field] === "string" && customer[field].trim() && customer[field].length <= 300
+  )) return false;
+  return ["altPhone", "flatBuilding"].every((field) => customer[field] == null ||
+    (typeof customer[field] === "string" && customer[field].length <= 300)) &&
+    /^\S+@\S+\.\S+$/.test(customer.email.trim()) &&
+    /^[6-9]\d{9}$/.test(customer.primaryPhone.trim()) &&
+    /^\d{6}$/.test(customer.pincode.trim());
+};
 
 // GET orders (Protected: Admin gets all, customer gets only their own)
 router.get("/", protect, async (req, res) => {
   try {
     const { page, limit, status } = req.query;
 
-    if (req.user.isAdmin) {
+    if (req.user.isAdmin && req.query.mine !== "true") {
       // Admin: View all orders with pagination
       const query = {};
       if (status) {
@@ -190,17 +179,9 @@ router.get("/", protect, async (req, res) => {
     const limitNum =
       parseInt(limit, 10) > 0 ? Math.min(parseInt(limit, 10), 100) : 0;
 
-    const customerQuery = {
-      $or: [
-        { user: req.userId },
-        // Guest orders are linked by the checkout email. This intentionally
-        // lets a later login with the same address see those orders; it is not
-        // proof of email ownership, so treat order access as email-based.
-        { "customer.email": req.user.email.toLowerCase() },
-      ],
-    };
+    const customerQuery = { user: req.userId };
 
-    const customerQueryBuilder = Order.find(customerQuery).sort({
+    const customerQueryBuilder = Order.find(customerQuery).select("-notes -verifiedBy -statusHistory -reservedItems").sort({
       createdAt: -1,
     });
 
@@ -258,347 +239,142 @@ router.post("/quote", protect, async (req, res) => {
   }
 });
 
-// POST place new order (creates an AWAITING_PAYMENT order at "Proceed to Pay")
-router.post("/", optionalAuth, async (req, res) => {
+class CheckoutError extends Error {
+  constructor(message, status = 409) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const checkoutFailure = (res, error) => {
+  if (error instanceof CheckoutError) {
+    return res.status(error.status).json({ success: false, message: error.message });
+  }
+  if (error.code === 11000) {
+    const message = error.keyPattern?.upiUtr
+      ? "This UTR has already been submitted. Check My Orders before retrying."
+      : "A checkout already exists. Open My Orders to resume it.";
+    return res.status(409).json({ success: false, message });
+  }
+  logger.error("Checkout transaction failed", { error: error.message });
+  return res.status(500).json({ success: false, message: "Check My Orders before retrying." });
+};
+
+const lineKey = (item) => [String(item.id || item._id), item.size || "M", Number(item.qty)];
+
+// The order and its hold are immutable. Retrying a lost response never changes
+// a QR that may already have been scanned in another tab.
+router.post("/", protect, async (req, res) => {
   try {
-    const {
-      customer,
-      items,
-      totalAmount,
-      paymentMethod,
-      upiVpa,
-      upiUtr,
-      orderId: requestedOrderId,
-    } = req.body;
-
-    // Validate customer fields
-    if (!hasRequiredCustomerFields(customer)) {
-      return res.status(400).json({
-        success: false,
-        message: "Missing required customer address or contact details",
-      });
+    const { customer, items, totalAmount, upiUtr, orderId } = req.body;
+    if (upiUtr != null) {
+      throw new CheckoutError("Submit the UTR through payment confirmation only.", 400);
     }
-
-    const normalizedCustomer = normalizeCustomer(customer);
-
-    // Server-side verification of items and prices against MongoDB
-    const verification = await verifyOrderItems(items);
-    if (!verification.ok) {
-      return res
-        .status(verification.status || 400)
-        .json({ success: false, message: verification.message });
+    if (!hasRequiredCustomerFields(customer) || !Array.isArray(items) ||
+        items.length < 1 || items.length > 50 || items.some((item) => !item) || !Number.isFinite(totalAmount)) {
+      throw new CheckoutError("Check your address, items and total.", 400);
     }
-    const { verifiedItems, verifiedSubtotal } = verification;
-
-    // Authoritative server-side shipping fee and total calculation
-    const calculatedShipping = calculateShippingFee(normalizedCustomer.state);
-    const calculatedTotal = verifiedSubtotal + calculatedShipping;
-
-    // Prevent client price tampering
-    if (totalAmount && Math.abs(Number(totalAmount) - calculatedTotal) > 1) {
-      return res.status(400).json({
-        success: false,
-        message: `Total amount mismatch: submitted ₹${totalAmount}, expected ₹${calculatedTotal}`,
-      });
+    const address = normalizeCustomer(customer);
+    const ref = orderId || "JT-" + crypto.randomBytes(6).toString("hex").toUpperCase();
+    if (typeof ref !== "string" || !/^JT-[A-Z0-9]{4,12}$/.test(ref)) {
+      throw new CheckoutError("Invalid order ID.", 400);
     }
-
-    const cleanUtr = upiUtr ? String(upiUtr).trim() : "";
-    if (cleanUtr && !/^\d{12}$/.test(cleanUtr)) {
-      return res.status(400).json({
-        success: false,
-        message: "UPI UTR must be exactly 12 digits",
-      });
-    }
-
-    if (cleanUtr) {
-      const existingUtr = await Order.findOne({ upiUtr: cleanUtr });
-      if (existingUtr) {
-        return res.status(400).json({
-          success: false,
-          message: "This UTR has already been used for another order.",
-        });
+    const result = await mongoose.connection.transaction(async (session) => {
+      const active = await Order.findOne({ user: req.userId, activeHold: true }).session(session);
+      if (active && !(await expireReservation(active, session))) {
+        if (active.orderId === ref && active.totalAmount === totalAmount &&
+            Object.entries(address).every(([key, value]) => active.customer[key] === value) &&
+            JSON.stringify(active.items.map(lineKey)) === JSON.stringify(items.map(lineKey))) {
+          return { order: active, created: false };
+        }
+        throw new CheckoutError("You have a reserved order. Resume it in My Orders or wait for its hold to expire.");
       }
-    }
-
-    // New checkout flow creates an unpaid order first (empty UTR); a UTR sent
-    // with a legacy create request still moves straight to verification.
-    const initialPaymentStatus = cleanUtr ? "PENDING_VERIFICATION" : "AWAITING_PAYMENT";
-
-    // Order ID handling: reuse the client-requested ID for an in-progress order
-    let finalOrderId;
-    if (requestedOrderId && /^JT-[A-Z0-9]{4,12}$/i.test(requestedOrderId)) {
-      finalOrderId = requestedOrderId.toUpperCase();
-      const existing = await Order.findOne({ orderId: finalOrderId });
-
-      if (existing) {
-        const sameOwner =
-          (req.userId && existing.user && existing.user.equals(req.userId)) ||
-          existing.customer.email === normalizedCustomer.email;
-
-        if (!sameOwner) {
-          return res.status(409).json({
-            success: false,
-            message: "This order ID is already in use. Please try again.",
-          });
-        }
-
-        if (existing.paymentStatus !== "AWAITING_PAYMENT") {
-          return res.status(409).json({
-            success: false,
-            message: "This order has already been submitted for verification.",
-          });
-        }
-
-        // Update the in-progress order instead of duplicating it
-        existing.customer = normalizedCustomer;
-        existing.items = verifiedItems;
-        existing.subtotal = verifiedSubtotal;
-        existing.shippingFee = calculatedShipping;
-        existing.totalAmount = calculatedTotal;
-        existing.paymentMethod = paymentMethod || "UPI";
-        if (upiVpa) existing.upiVpa = upiVpa;
-        if (cleanUtr) {
-          existing.upiUtr = cleanUtr;
-          existing.paymentStatus = "PENDING_VERIFICATION";
-        }
-        if (req.userId && !existing.user) existing.user = req.userId;
-
-        const updatedOrder = await existing.save();
-        return res.status(200).json({
-          success: true,
-          message: "Order updated. Please complete payment.",
-          order: updatedOrder,
-        });
+      const verification = await verifyOrderItems(items, session);
+      if (!verification.ok) {
+        throw new CheckoutError(verification.message, verification.status || 400);
       }
-    }
-    if (!finalOrderId) {
-      finalOrderId = await generateUniqueOrderId();
-    }
+      const { verifiedItems, verifiedSubtotal } = verification;
+      const shippingFee = calculateShippingFee(address.state);
+      if (totalAmount !== verifiedSubtotal + shippingFee) {
+        throw new CheckoutError("Your total has changed. Refresh checkout before paying.");
+      }
+      const stock = await decrementOrderStock(verifiedItems, { session });
+      if (!stock.ok) throw new CheckoutError(stock.message);
 
-    const newOrder = new Order({
-      orderId: finalOrderId,
-      user: req.userId || null,
-      customer: normalizedCustomer,
-      items: verifiedItems,
-      subtotal: verifiedSubtotal,
-      shippingFee: calculatedShipping,
-      totalAmount: calculatedTotal,
-      paymentMethod: paymentMethod || "UPI",
-      upiVpa: upiVpa || "",
-      upiUtr: cleanUtr || undefined,
-      paymentStatus: initialPaymentStatus,
+      const order = new Order({
+        orderId: ref, user: req.userId, customer: address, items: verifiedItems,
+        subtotal: verifiedSubtotal, shippingFee, totalAmount,
+        activeHold: true, reservedItems: stock.decremented,
+        reservationExpiresAt: new Date(Date.now() + HOLD_MS),
+        statusHistory: [{ status: "AWAITING_PAYMENT", by: "CUSTOMER" }],
+      });
+      await order.save({ session });
+      return { order, created: true };
     });
-
-    const savedOrder = await newOrder.save();
-
-    // Telegram alerts are dispatched on UTR confirmation, not on order creation
-    return res.status(201).json({
-      success: true,
-      message: "Order created. Please complete payment.",
-      order: savedOrder,
-    });
+    return res.status(result.created ? 201 : 200).json({ success: true, order: result.order });
   } catch (error) {
-    logger.error("Order creation error", { error: error.message });
-    if (error.code === 11000 && error.keyPattern?.upiUtr) {
-      return res.status(400).json({
-        success: false,
-        message: "This UTR has already been used for another order.",
-      });
-    }
-    if (error.code === 11000 && error.keyPattern?.orderId) {
-      return res.status(409).json({
-        success: false,
-        message: "This order ID is already in use. Please try again.",
-      });
-    }
-    return res.status(500).json({
-      success: false,
-      message: "Failed to place order",
-    });
+    return checkoutFailure(res, error);
   }
 });
 
-// PATCH confirm UPI payment for an order (owner only)
 router.patch("/:id/confirm", protect, async (req, res) => {
   try {
     const { id } = req.params;
-    const { upiUtr } = req.body;
+    const utr = typeof req.body?.upiUtr === "string" ? req.body.upiUtr.trim() : "";
+    if (!/^\d{12}$/.test(utr)) {
+      throw new CheckoutError("UPI UTR must be exactly 12 digits", 400);
+    }
+    const result = await mongoose.connection.transaction(async (session) => {
+      const key = mongoose.isObjectIdOrHexString(id) ? { _id: id } : { orderId: id };
+      const order = await Order.findOne({ ...key, user: req.userId }).session(session);
+      if (!order) throw new CheckoutError("Order not found", 404);
 
-    const cleanUtr = upiUtr ? String(upiUtr).trim() : "";
-    if (!/^\d{12}$/.test(cleanUtr)) {
-      return res.status(400).json({
-        success: false,
-        message: "UPI UTR must be exactly 12 digits",
+      const intent = resolveConfirmIntent(order.upiUtr, utr, order.paymentStatus);
+      if (intent.action === "noop") return { order, notify: false };
+      if (intent.action === "conflict") throw new CheckoutError("A different UTR is already recorded.");
+      if (order.paymentStatus !== "AWAITING_PAYMENT" || !order.activeHold ||
+          await expireReservation(order, session)) {
+        return { expired: true };
+      }
+      order.upiUtr = utr;
+      order.activeHold = false;
+      const change = await applyOrderStatus(order, "PENDING_VERIFICATION", {
+        by: "CUSTOMER", allowAwaitingConfirm: true, session,
       });
-    }
-
-    const isObjectId = mongoose.Types.ObjectId.isValid(id);
-    const order = await Order.findOne(
-      isObjectId ? { $or: [{ _id: id }, { orderId: id }] } : { orderId: id },
-    );
-
-    if (!order) {
-      return res.status(404).json({ success: false, message: "Order not found" });
-    }
-
-    const ownerById = Boolean(
-      req.userId && order.user && order.user.equals(req.userId),
-    );
-    const ownerByEmail =
-      order.customer?.email?.toLowerCase() === req.user?.email?.toLowerCase();
-
-    if (!ownerById && !ownerByEmail) {
-      return res.status(403).json({
-        success: false,
-        message: "Not authorized to confirm this order",
-      });
-    }
-
-    // Idempotency: same UTR is a no-op, a different UTR is a conflict
-    const intent = resolveConfirmIntent(
-      order.upiUtr,
-      cleanUtr,
-      order.paymentStatus,
-    );
-
-    if (intent.action === "noop") {
-      return res.status(200).json({
-        success: true,
-        message: "Payment already submitted. Verification in progress.",
-        order,
-      });
-    }
-
-    if (intent.action === "conflict") {
-      return res.status(409).json({
-        success: false,
-        message: "A different UTR is already recorded for this order.",
-      });
-    }
-
-    if (intent.action === "invalid") {
-      return res.status(409).json({
-        success: false,
-        message: "This order is not awaiting payment confirmation.",
-      });
-    }
-
-    const existingUtr = await Order.findOne({
-      upiUtr: cleanUtr,
-      _id: { $ne: order._id },
+      if (!change.ok) throw new CheckoutError(change.message);
+      await order.save({ session });
+      return { order, notify: true };
     });
-    if (existingUtr) {
-      return res.status(409).json({
-        success: false,
-        message: "This UTR has already been used for another order.",
-      });
+
+    if (result.expired) {
+      throw new CheckoutError("Reservation expired. If you paid, contact support with your order ID and UTR. Do not pay again.");
     }
-
-    const wasAwaitingPayment = order.paymentStatus === "AWAITING_PAYMENT";
-    order.upiUtr = cleanUtr;
-    let decrementedItems = [];
-
-    if (wasAwaitingPayment) {
-      // Reserve inventory only at the moment the UTR is submitted. Quote and
-      // order creation merely check availability.
-      const stockResult = await decrementOrderStock(order.items);
-      if (!stockResult.ok) {
-        return res.status(stockResult.status || 409).json({
-          success: false,
-          message: stockResult.message,
-        });
-      }
-      decrementedItems = stockResult.decremented;
-
-      const historyResult = await applyOrderStatus(
-        order,
-        "PENDING_VERIFICATION",
-        { by: "CUSTOMER", allowAwaitingConfirm: true },
-      );
-
-      if (!historyResult.ok) {
-        if (decrementedItems.length > 0) {
-          await restoreOrderStock(decrementedItems);
-        }
-        return res.status(historyResult.status || 409).json({
-          success: false,
-          message: historyResult.message,
-        });
-      }
+    if (result.notify) {
+      notifyOrderWithRetry(result.order._id).catch((err) =>
+        logger.error("Telegram notification failed", { error: err.message }));
     }
-
-    try {
-      await order.save();
-    } catch (saveError) {
-      if (decrementedItems.length > 0) {
-        await restoreOrderStock(decrementedItems);
-      }
-      throw saveError;
-    }
-
-    // Notify admins only when the order actually enters the verification queue.
-    // The retry runs in the background so the confirm response is not blocked.
-    if (wasAwaitingPayment) {
-      notifyOrderWithRetry(order._id).catch((err) =>
-        logger.error("Async Telegram order notification error", {
-          error: err.message,
-        }),
-      );
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Payment UTR submitted. Verification in progress.",
-      order,
-    });
+    return res.json({ success: true, order: {
+      _id: result.order._id, orderId: result.order.orderId, paymentStatus: result.order.paymentStatus,
+    } });
   } catch (error) {
-    logger.error("Confirm order error", { error: error.message });
-    if (error.code === 11000 && error.keyPattern?.upiUtr) {
-      return res.status(409).json({
-        success: false,
-        message: "This UTR has already been used for another order.",
-      });
-    }
-    return res.status(500).json({ success: false, message: "Failed to confirm order" });
+    return checkoutFailure(res, error);
   }
 });
 
-// PATCH update order status (Admin only)
 router.patch("/:id/status", protect, adminOnly, async (req, res) => {
   try {
-    const { status, verifiedBy, note, reason } = req.body;
+    const { status, note, reason } = req.body;
     const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: "Invalid order ID format" });
+    if (!mongoose.isObjectIdOrHexString(id)) {
+      throw new CheckoutError("Invalid order ID format", 400);
     }
-
-    const order = await Order.findById(id);
-    if (!order) {
-      return res.status(404).json({ success: false, message: "Order not found" });
-    }
-
-    const result = await applyOrderStatus(order, status, {
-      by: req.user?.email || verifiedBy || "WEB_ADMIN",
-      note: note || reason || "",
+    const result = await updateOrderStatus({ _id: id }, status, {
+      by: req.user.email, note: note || reason || "",
     });
-
-    if (!result.ok) {
-      return res
-        .status(result.status || 409)
-        .json({ success: false, message: result.message });
-    }
-
-    await order.save();
-
-    return res.status(200).json({
-      success: true,
-      message: `Order status updated to ${status}`,
-      order,
-    });
+    if (!result.ok) throw new CheckoutError(result.message, result.status);
+    return res.json({ success: true, order: result.order });
   } catch (error) {
-    logger.error("Update order status error", { error: error.message });
-    return res.status(500).json({ success: false, message: "Failed to update status" });
+    return checkoutFailure(res, error);
   }
 });
 

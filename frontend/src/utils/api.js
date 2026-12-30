@@ -1,5 +1,5 @@
 // Central API base URL — reads from env in production, falls back to localhost in dev
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").trim().replace(/\/+$/, "");
 
 const isTokenExpired = (token) => {
   try {

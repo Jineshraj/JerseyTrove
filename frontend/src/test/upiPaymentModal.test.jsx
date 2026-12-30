@@ -38,7 +38,7 @@ describe("UPI payment modal", () => {
       <UpiPaymentModal
         open
         onClose={() => {}}
-        orderData={{ orderId: "JT-1234", totalAmount: 100 }}
+        orderData={{ orderId: "JT-1234", totalAmount: 100, activeHold: true, reservationExpiresAt: new Date(Date.now() + 60000).toISOString() }}
         orderReady
         onPaymentSubmitted={() => {}}
       />,
@@ -51,5 +51,16 @@ describe("UPI payment modal", () => {
       "data:image/png;base64,LOCAL_QR_DATA",
     );
     expect(qrImage.getAttribute("src")).not.toMatch(/^https?:\/\//);
+  });
+  it("hides payment links for expired reservations", async () => {
+    render(
+      <UpiPaymentModal
+        open orderReady onClose={() => {}}
+        orderData={{ orderId: "JT-1234", totalAmount: 100, activeHold: true, reservationExpiresAt: new Date(0).toISOString() }}
+      />,
+    );
+    expect(screen.getByText("Reservation expired")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
   });
 });

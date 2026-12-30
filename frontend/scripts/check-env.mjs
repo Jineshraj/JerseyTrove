@@ -22,11 +22,11 @@ try {
   fail(`VITE_API_URL is not a valid URL: "${apiUrl}".`);
 }
 
-if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-  fail("VITE_API_URL must use http or https.");
+if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== "/") {
+  fail("VITE_API_URL must be an HTTPS origin without credentials, path, query or fragment.");
 }
 
-if (["localhost", "127.0.0.1", "0.0.0.0", "::1"].includes(parsed.hostname)) {
+if (["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(parsed.hostname)) {
   fail(
     `VITE_API_URL points at localhost ("${apiUrl}"). A production build must not bake in a local API URL.`,
   );

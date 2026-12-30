@@ -6,13 +6,22 @@ Do not switch providers in this phase.
 ## 1. Prerequisites
 
 - Node `>=22.12.0` (the repo ships `.nvmrc` with `22`; run `nvm use`).
-- A MongoDB Atlas cluster.
+- A MongoDB Atlas replica set or sharded cluster with transaction support. A standalone MongoDB server cannot accept checkout.
+- A working SMTP mailbox. Every store administrator must complete the email reset flow once after this upgrade.
 - The backend `.env` values from `backend/.env.example`.
 - The frontend values from `frontend/.env.example`.
 - Telegram bot token and admin chat id(s) for order alerts.
 
 No secret values belong in this repository. Set every value in the hosting
 provider's environment settings.
+
+### Upgrade checklist
+
+1. Before upgrading, review existing unpaid orders and reconcile any transfers already received. Older orders without a hold cannot resume checkout. Keep a backup and verify it can be restored.
+2. Revoke the previously exposed Telegram token in BotFather and configure the replacement in Railway. Never send a token in chat, a commit or a screenshot. Confirm the new bot can notify the intended private admin chats.
+3. Use a random JWT secret of at least 32 bytes. Rotate it through Railway's secret settings. This release also invalidates pre-upgrade sessions. Deploy both apps in the same maintenance window.
+4. Configure the owner inbox in `ADMIN_EMAILS` and test SMTP delivery. Register the owner account if needed. Use **Forgot Password** and the code delivered to that inbox, then sign in with the new password. Legacy admin flags do not grant access. Removing an address from the allowlist takes effect on the next request after the service reloads.
+5. Confirm the database account may build indexes. Startup checks the database topology, initializes the order indexes and processes overdue holds before reporting ready. If an old UTR index conflicts, inspect duplicates and back up the collection before any migration. Do not drop indexes to bypass startup checks.
 
 ## 2. Backend on Railway
 
@@ -38,7 +47,7 @@ provider's environment settings.
    - `PORT` is set by Railway automatically; do not hardcode it in production.
 4. **Fail-fast behaviour:** with `NODE_ENV=production`, the backend refuses to
    start if `CORS_ORIGIN` is unset. It also refuses to start without
-   `MONGO_URI`, `JWT_SECRET` or `ADMIN_UPI_IDS`.
+   `MONGO_URI`, `JWT_SECRET` or `ADMIN_UPI_IDS`. Production additionally requires SMTP configuration, a non-empty admin allowlist and a JWT secret of at least 32 bytes.
 5. Confirm the deploy: `GET https://<railway-domain>/health` must return
    `{ "ok": true, "db": "connected", "uptime": ... }`. A live server with a dead
    database returns HTTP 503 and `"db": "disconnected"`.
@@ -61,7 +70,7 @@ provider's environment settings.
 4. `frontend/vercel.json` rewrites all client-side routes to `index.html`, so
    `/orders`, `/product/:id`, `/cart` and `/admin` survive a page refresh.
 5. The `prebuild` step (`frontend/scripts/check-env.mjs`) fails the build if
-   `VITE_API_URL` is missing, malformed, or points at localhost. A production
+   `VITE_API_URL` is missing, malformed, uses HTTP or points at localhost. A production
    build must never bake in `http://localhost:5000`.
 6. Other frontend variables (from `frontend/.env.example`):
    - `VITE_CLOUDINARY_CLOUD_NAME`
@@ -83,7 +92,9 @@ $env:VITE_API_URL="https://api.example.com"; npm run build
 - frontend: `npm ci`, `npm run lint`, `npm test`, `npm run build` with the
   build-time placeholder `VITE_API_URL: https://api.example.com` (the
   placeholder only satisfies the prebuild check; production uses the real URL).
-- backend: `npm ci`, `npm test`.
+- backend: `npm ci`, `npm test`, then `npm run test:e2e` with the frontend dependencies and Chrome installed.
+
+Both backend test commands use a temporary, local MongoDB replica set. The first run downloads MongoDB into the backend dependency cache unless `MONGOMS_SYSTEM_BINARY` points to a compatible local binary. The Chrome test uses port 5189, a test payment address and a synthetic UTR. It sends no money.
 
 Both jobs use Node 22, matching `engines.node` in all three `package.json` files.
 
@@ -92,8 +103,7 @@ Both jobs use Node 22, matching `engines.node` in all three `package.json` files
 1. Open the Vercel site and refresh a client-side route (for example `/orders`)
    to verify the SPA rewrite.
 2. `GET /health` on Railway returns `ok: true` and `db: "connected"`.
-3. Place a test order: cart → checkout → quote → UPI modal shows a locally
-   generated QR → submit a 12-digit UTR.
+3. Use a staging account and a test product. Check that stock falls when the QR appears. Reload the page and open My Orders. Resume with the existing order ID and submit the staging UTR once. Check that inventory stays unchanged on submission. In a separate test let the hold expire and confirm stock returns. Never use synthetic references for live settlement.
 4. Confirm the order appears in the admin dashboard and the Telegram alert
    arrives (or the dashboard shows the "Telegram alert failed" badge).
 5. Ask the owner to verify the payment, then move the order through

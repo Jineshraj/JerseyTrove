@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Eye, EyeOff, KeyRound, CheckCircle2 } from "lucide-react";
 import InputField from "../components/common/InputField";
 import { toast } from "sonner";
+import { useAuth } from "../context/auth";
 import API_BASE_URL from "../utils/api";
 
 const ForgotPassword = () => {
@@ -13,6 +14,7 @@ const ForgotPassword = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
+  const { logout } = useAuth();
 
   // Step 1: Request reset token
   const handleRequestToken = async (e) => {
@@ -75,6 +77,7 @@ const ForgotPassword = () => {
         return;
       }
 
+      logout();
       toast.success("Password updated successfully! Please sign in.");
       navigate("/login", { replace: true });
     } catch (err) {

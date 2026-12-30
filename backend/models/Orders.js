@@ -38,6 +38,13 @@ const orderSchema = new mongoose.Schema(
     subtotal: { type: Number, required: true },
     shippingFee: { type: Number, required: true, default: 50 },
     totalAmount: { type: Number, required: true },
+    // Only tracked lines actually decremented at checkout can be restored.
+    reservedItems: {
+      type: [{ _id: false, id: String, qty: Number }],
+      default: undefined,
+    },
+    reservationExpiresAt: Date,
+    activeHold: Boolean,
     paymentMethod: { type: String, default: "UPI" },
     upiVpa: { type: String, default: "" },
     upiUtr: {
@@ -52,6 +59,7 @@ const orderSchema = new mongoose.Schema(
       type: String,
       enum: [
         "AWAITING_PAYMENT",
+        "EXPIRED",
         "PENDING_VERIFICATION",
         "CONFIRMED",
         "REJECTED",
@@ -70,6 +78,7 @@ const orderSchema = new mongoose.Schema(
           type: String,
           enum: [
             "AWAITING_PAYMENT",
+            "EXPIRED",
             "PENDING_VERIFICATION",
             "CONFIRMED",
             "REJECTED",
@@ -91,6 +100,12 @@ const orderSchema = new mongoose.Schema(
     timestamps: true,
   },
 );
+
+orderSchema.index({ user: 1, activeHold: 1 }, {
+  unique: true,
+  partialFilterExpression: { activeHold: true },
+});
+orderSchema.index({ activeHold: 1, reservationExpiresAt: 1 });
 
 const Order = mongoose.model("Order", orderSchema);
 
