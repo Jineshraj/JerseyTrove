@@ -1,7 +1,6 @@
 # JerseyTrove Deployment Guide
 
-Targets are fixed for this phase: **frontend on Vercel**, **backend on Railway**.
-Do not switch providers in this phase.
+The storefront runs on **Cloudflare Pages** and the API on **Railway**.
 
 ## 1. Prerequisites
 
@@ -43,8 +42,8 @@ provider's environment settings.
    - For SMTP on Railway Pro or higher, omit the Resend key and set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
    - `ALLOW_CATALOG_ONLY=true` allows browsing when no provider is configured. Payments, orders and the bot stay disabled. Check `/api/config/store` for the active mode.
    - `GEMINI_API_KEY`
-   - `CORS_ORIGIN` — the exact Vercel URL, for example
-     `https://jerseytrove.vercel.app` (comma-separate multiple origins)
+   - `CORS_ORIGIN` — the exact production Pages origin, for example
+     `https://jerseytrove.pages.dev` (comma-separate multiple origins)
    - `NODE_ENV=production`
    - `TRUST_PROXY=1` (Railway runs behind a reverse proxy)
    - `PORT` is set by Railway automatically; do not hardcode it in production.
@@ -64,38 +63,19 @@ provider's environment settings.
 ### Gmail via Google Apps Script
 
 1. Sign in to the sender account at [Apps Script](https://script.google.com/home), create a standalone project, replace the contents of Code.gs with [the mail script](backend/google/Code.gs) and save. Restrict project edit access to trusted operators.
-2. Use the same private `GMAIL_SCRIPT_SECRET` in Railway and **Project Settings → Script Properties**. For a fresh install generate 32 random bytes as 64 lowercase hex characters. Keep this value out of source, Vercel and chat.
+2. Use the same private `GMAIL_SCRIPT_SECRET` in Railway and **Project Settings → Script Properties**. For a fresh install generate 32 random bytes as 64 lowercase hex characters. Keep this value out of source, Cloudflare Pages and chat.
 3. Choose **Deploy → New deployment → Web app**, execute as **Me** and grant **Anyone** access so Railway can POST without a Google login. Authorize sending mail. The script accepts only signed, recent requests and sends a fixed password reset message. A browser GET does not test this endpoint.
 4. Set `GMAIL_SCRIPT_URL` to the deployed HTTPS link ending in `/exec` on Railway. Deploy the variable changes. With `mailSetup: true`, only the approved owner registration and password reset flow is available alongside the catalog.
 5. Open `/signup` on the storefront with an address in `ADMIN_EMAILS`, or go straight to `/forgot-password` for an existing owner. Request a token, check the inbox and spam, then enter the token and a new password within 15 minutes. This opens checkout, enables the bot and persists verification for the current URL and key. A new URL or key requires verification again.
 6. If email fails, check the current deployed version, public access, property name, matching key, sender authorization and [Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas). The reset page intentionally does not disclose whether an address is registered. Quota exhaustion after activation can delay resets and does not close checkout.
 
-## 3. Frontend on Vercel
+## 3. Frontend on Cloudflare Pages
 
-1. Import the repository into Vercel and set the project root to `frontend/`.
-2. Framework preset: Vite. Build command: `npm run build`. Output: `dist`.
-3. **Before the first build**, add the environment variable `VITE_API_URL` to
-   the Vercel project (Production and Preview) and set it to the Railway backend
-   origin, for example `https://jerseytrove-backend.up.railway.app`.
-   `VITE_*` values are inlined at build time, so changing this later requires a
-   redeploy.
-4. `frontend/vercel.json` rewrites all client-side routes to `index.html`, so
-   `/orders`, `/product/:id`, `/cart` and `/admin` survive a page refresh.
-5. The `prebuild` step (`frontend/scripts/check-env.mjs`) fails the build if
-   `VITE_API_URL` is missing, malformed, uses HTTP or points at localhost. A production
-   build must never bake in `http://localhost:5000`.
-6. Other frontend variables (from `frontend/.env.example`):
-   - `VITE_CLOUDINARY_CLOUD_NAME`
-   - `VITE_CLOUDINARY_UPLOAD_PRESET`
-   - `VITE_STORE_WHATSAPP`
-
-Local production builds also need a non-localhost `VITE_API_URL`, for example:
-
-```powershell
-$env:VITE_API_URL="https://api.example.com"; npm run build
-```
-
-`npm run dev` is unaffected by the prebuild check.
+1. Build from the `production-deploy` branch with Node 22. In `frontend/.env.production.local` set the production `VITE_API_URL` to the Railway HTTPS origin and supply `VITE_CLOUDINARY_CLOUD_NAME` and `VITE_CLOUDINARY_UPLOAD_PRESET` for admin uploads. Set `VITE_STORE_WHATSAPP` only when the store has a public contact number. These settings are public in the bundle. Never add backend secrets.
+2. From `frontend`, run `npm ci` and `npm run build`. The output is `dist`. Check that `index.html`, `_headers` and `assets/` are at its root. Pages automatically routes unmatched paths to the app when there is no top-level `404.html`. The homepage video is hosted on Cloudinary.
+3. For Direct Upload, run `npx wrangler login --scopes account:read user:read pages:write`. On the first deploy only, create the Pages project with `npx wrangler pages project create jerseytrove --production-branch production-deploy`. Confirm the project name and account first. If Wrangler delegates creation to Workers, append `--force` to the project creation command only to explicitly select Pages.
+4. For every release run `npx wrangler pages deploy dist --project-name jerseytrove --branch production-deploy`. Alternatively upload the contents of `dist` as a ZIP to the same Pages project. Direct Upload does not automatically deploy Git pushes.
+5. Verify the assigned production URL in the Cloudflare dashboard. Set Railway's `CORS_ORIGIN` to the exact HTTPS origin and deploy the change. Never allow all `pages.dev` sites. Check the production URL, the mobile storefront, API responses and deep links before retiring the previous host.
 
 ## 4. CI
 
@@ -112,7 +92,7 @@ Both jobs use Node 22, matching `engines.node` in all three `package.json` files
 
 ## 5. Verification checklist after deploy
 
-1. Open the Vercel site and refresh a client-side route (for example `/orders`)
+1. Open the Pages site and refresh a client-side route (for example `/orders`)
    to verify the SPA rewrite.
 2. `GET /health` on Railway returns `ok: true` and `db: "connected"`.
 3. Use a staging account and a test product. Check that stock falls when the QR appears. Reload the page and open My Orders. Resume with the existing order ID and submit the staging UTR once. Check that inventory stays unchanged on submission. In a separate test let the hold expire and confirm stock returns. Never use synthetic references for live settlement.

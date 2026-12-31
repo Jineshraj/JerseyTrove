@@ -5,12 +5,17 @@ import ProductCard from "../features/product/ProductCard";
 import ProductImage from "../components/common/ProductImage";
 import placeholder from "../assets/placeholder.svg";
 import { formatPrice } from "../utils/formatPrice";
-import BannerVideo from "../assets/jerseytrove_banner.mp4";
 import collarJersey from "../assets/collarJersey.jpeg";
 import fullSleeve from "../assets/fullSleeve.jpeg";
 import oversizeJersey from "../assets/oversizeJersey.jpeg";
 import normalJersey from "../assets/normalJersey.jpeg";
 import API_BASE_URL from "../utils/api";
+
+// Keep video delivery on Cloudinary so the static Pages bundle stays small.
+const bannerBase = "https://res.cloudinary.com/dt853ebq9/video/upload/";
+const bannerId = "v1798689722/olxyn5psqoo4jiuramm9";
+const bannerVideo = bannerBase + "w_1100,c_limit,q_auto:eco,ac_none,vc_h264/" + bannerId + ".mp4";
+const bannerPoster = bannerBase + "so_1,w_1000,c_limit,q_auto/" + bannerId + ".jpg";
 
 const HomeLoadError = ({ onRetry, dark = false }) => (
   <div
@@ -115,12 +120,13 @@ const Home = () => {
         <div className="absolute inset-0">
           <video
             className="h-full w-full object-cover opacity-40"
+            poster={bannerPoster}
             autoPlay
             muted
             playsInline
             loop
           >
-            <source src={BannerVideo} type="video/mp4" />
+            <source src={bannerVideo} type="video/mp4" />
           </video>
           <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/50 to-black/80" />
         </div>

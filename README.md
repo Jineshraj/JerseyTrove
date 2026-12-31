@@ -249,7 +249,7 @@ $env:VITE_API_URL="https://api.example.com"; npm run build:frontend
 
 `npm run dev:frontend` is not affected by the prebuild environment check.
 
-See `DEPLOY.md` for Vercel/Railway deployment and `OPS.md` for the manual UPI
+See `DEPLOY.md` for Cloudflare Pages/Railway deployment and `OPS.md` for the manual UPI
 runbook, refunds, reservation expiry and payment recovery, and reconciliation.
 
 ---
