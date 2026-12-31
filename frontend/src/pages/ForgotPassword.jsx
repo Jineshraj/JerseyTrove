@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Eye, EyeOff, KeyRound, CheckCircle2 } from "lucide-react";
 import InputField from "../components/common/InputField";
 import { toast } from "sonner";
 import { useAuth } from "../context/auth";
 import API_BASE_URL from "../utils/api";
 
-const ForgotPassword = () => {
+const ForgotPassword = ({ mailSetup }) => {
+  const { state } = useLocation();
   const [step, setStep] = useState(1); // 1 = Request Token, 2 = Set New Password
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(state?.email || "");
   const [token, setToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -79,7 +80,8 @@ const ForgotPassword = () => {
 
       logout();
       toast.success("Password updated successfully! Please sign in.");
-      navigate("/login", { replace: true });
+      if (mailSetup) window.location.replace("/login");
+      else navigate("/login", { replace: true });
     } catch (err) {
       console.error("Reset password error:", err);
       toast.error("Network error. Please try again.");
@@ -118,6 +120,7 @@ const ForgotPassword = () => {
           Reset Password
         </h2>
         <p className="mt-2 text-sm text-gray-600 font-medium">
+          {mailSetup && "Completing the admin reset opens checkout for customers. "}
           {step === 1
             ? "Enter your registered email to receive a password reset token."
             : "Enter your verification token and your new password."}
@@ -215,12 +218,12 @@ const ForgotPassword = () => {
 
           <div className="mt-8 border-t border-gray-200 pt-6">
             <p className="text-center text-sm text-gray-600 font-medium">
-              Remembered your password?{" "}
+              {mailSetup ? "Need an owner account?" : "Remembered your password?"}{" "}
               <Link
-                to="/login"
+                to={mailSetup ? "/signup" : "/login"}
                 className="font-black text-black underline uppercase tracking-wide"
               >
-                Back to Sign In
+                {mailSetup ? "Register" : "Back to Sign In"}
               </Link>
             </p>
           </div>

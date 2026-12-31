@@ -18,7 +18,7 @@ const signupSchema = z.object({
     .max(72, "Password must be 72 characters or fewer"),
 });
 
-const Signup = () => {
+const Signup = ({ mailSetup }) => {
   const { user } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
@@ -54,6 +54,10 @@ const Signup = () => {
         return;
       }
 
+      if (mailSetup) {
+        navigate("/forgot-password", { replace: true, state: { email: data.email } });
+        return;
+      }
       toast.success(
         result.message ||
           "If registration was successful, please sign in with your email and password.",
@@ -89,10 +93,11 @@ const Signup = () => {
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <h2 className="mt-6 text-3xl font-black text-gray-900 uppercase tracking-tight">
-          Create Account
+          {mailSetup ? "Store owner setup" : "Create Account"}
         </h2>
         <p className="mt-2 text-sm text-gray-600 font-medium">
-          Join JerseyTrove for fast checkout, order tracking & drop alerts.
+          {mailSetup ? "Use the approved admin email. You’ll verify it in the next step."
+            : "Join JerseyTrove for fast checkout, order tracking & drop alerts."}
         </p>
       </div>
 
@@ -162,10 +167,10 @@ const Signup = () => {
             <p className="text-center text-sm text-gray-600 font-medium">
               Already have an account?{" "}
               <Link
-                to="/login"
+                to={mailSetup ? "/forgot-password" : "/login"}
                 className="font-black text-black underline uppercase tracking-wide"
               >
-                Sign In
+                {mailSetup ? "Verify your email" : "Sign In"}
               </Link>
             </p>
           </div>

@@ -38,9 +38,10 @@ provider's environment settings.
    - `ADMIN_EMAILS`
    - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET`
    - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`
-   - Use `RESEND_API_KEY` with `SMTP_FROM` set to an address on a verified Resend domain. Set the key only in the Railway service.
+   - For Gmail over HTTPS, follow the [Apps Script setup](#gmail-via-google-apps-script) below.
+   - Alternatively, use `RESEND_API_KEY` with `SMTP_FROM` set to an address on a verified Resend domain. Set the key only in the Railway service.
    - For SMTP on Railway Pro or higher, omit the Resend key and set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
-   - `ALLOW_CATALOG_ONLY=true` permits a browsing-only launch when neither provider is configured. Account actions, payments, orders and the bot stay disabled. Deploying valid mail variables activates those features on restart. Check `/api/config/store` for the active mode. Test owner verification and email delivery before advertising checkout.
+   - `ALLOW_CATALOG_ONLY=true` allows browsing when no provider is configured. Payments, orders and the bot stay disabled. Check `/api/config/store` for the active mode.
    - `GEMINI_API_KEY`
    - `CORS_ORIGIN` — the exact Vercel URL, for example
      `https://jerseytrove.vercel.app` (comma-separate multiple origins)
@@ -59,6 +60,15 @@ provider's environment settings.
    grouping uses an in-memory `mediaGroupMap` in `backend/services/telegram.service.js`.
    If Railway scales to multiple replicas, album parts can land on different
    instances and fail to group. Keep one replica while the bot is enabled.
+
+### Gmail via Google Apps Script
+
+1. Sign in to the sender account at [Apps Script](https://script.google.com/home), create a standalone project, replace the contents of Code.gs with [the mail script](backend/google/Code.gs) and save. Restrict project edit access to trusted operators.
+2. Use the same private `GMAIL_SCRIPT_SECRET` in Railway and **Project Settings → Script Properties**. For a fresh install generate 32 random bytes as 64 lowercase hex characters. Keep this value out of source, Vercel and chat.
+3. Choose **Deploy → New deployment → Web app**, execute as **Me** and grant **Anyone** access so Railway can POST without a Google login. Authorize sending mail. The script accepts only signed, recent requests and sends a fixed password reset message. A browser GET does not test this endpoint.
+4. Set `GMAIL_SCRIPT_URL` to the deployed HTTPS link ending in `/exec` on Railway. Deploy the variable changes. With `mailSetup: true`, only the approved owner registration and password reset flow is available alongside the catalog.
+5. Open `/signup` on the storefront with an address in `ADMIN_EMAILS`, or go straight to `/forgot-password` for an existing owner. Request a token, check the inbox and spam, then enter the token and a new password within 15 minutes. This opens checkout, enables the bot and persists verification for the current URL and key. A new URL or key requires verification again.
+6. If email fails, check the current deployed version, public access, property name, matching key, sender authorization and [Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas). The reset page intentionally does not disclose whether an address is registered. Quota exhaustion after activation can delay resets and does not close checkout.
 
 ## 3. Frontend on Vercel
 

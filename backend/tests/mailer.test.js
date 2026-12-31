@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { isEmailConfigured, sendResetEmail } from "../services/mailer.service.js";
 
 test("Resend uses HTTPS and sends reset tokens only to the requested inbox", async (t) => {
+  process.env.GMAIL_SCRIPT_URL = "";
   process.env.RESEND_API_KEY = "test-key";
   process.env.SMTP_FROM = "store@example.test";
   assert.equal(isEmailConfigured(), true);

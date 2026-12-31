@@ -1,3 +1,4 @@
+import { googleSetupId } from "../services/googleMail.service.js";
 import express from "express";
 import crypto from "crypto";
 import User from "../models/User.js";
@@ -16,6 +17,10 @@ import { validatePassword } from "../utils/validation.js";
 import { isAdminEmail, hasAdminAccess } from "../utils/admin.js";
 
 const router = express.Router();
+
+// A reset requested before a URL or signing key change cannot activate checkout.
+const resetHash = (token) => crypto.createHash("sha256")
+  .update((googleSetupId() || "") + token).digest("hex");
 
 const RESET_SUCCESS_MESSAGE =
   "If an account with that email exists, a reset token has been sent to it.";
@@ -43,6 +48,9 @@ router.post("/register", async (req, res) => {
 
     const cleanEmail = String(email).trim().toLowerCase();
 
+    if (req.app.locals.mailSetup && !isAdminEmail(cleanEmail)) {
+      return res.json({ success: true, message: REGISTER_SUCCESS_MESSAGE });
+    }
     const userCheck = await User.findOne({ email: cleanEmail });
     if (userCheck) {
       // Do not reveal whether the email exists, and never log the caller in.
@@ -151,7 +159,7 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
     const user = await User.findOne({ email: cleanEmail });
 
     // For security, always return success even if user not found to prevent user enumeration
-    if (!user) {
+    if (!user || (req.app.locals.mailSetup && !isAdminEmail(cleanEmail))) {
       return res.status(200).json({
         success: true,
         message: RESET_SUCCESS_MESSAGE,
@@ -160,7 +168,7 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
 
     // Generate random 32-byte hex token
     const rawResetToken = crypto.randomBytes(32).toString("hex");
-    const hashedToken = crypto.createHash("sha256").update(rawResetToken).digest("hex");
+    const hashedToken = resetHash(rawResetToken);
 
     user.resetPasswordToken = hashedToken;
     user.resetPasswordExpires = Date.now() + 15 * 60 * 1000; // 15 minutes expiry
@@ -197,14 +205,14 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
         .json({ success: false, message: passwordCheck.message });
     }
 
-    const hashedToken = crypto.createHash("sha256").update(String(token).trim()).digest("hex");
+    const hashedToken = resetHash(String(token).trim());
 
     const filter = {
       resetPasswordToken: hashedToken,
       resetPasswordExpires: { $gt: new Date() },
     };
     const account = await User.findOne(filter);
-    if (!account) {
+    if (!account || (req.app.locals.mailSetup && !isAdminEmail(account.email))) {
       return res.status(400).json({ success: false, message: "Invalid or expired password reset token" });
     }
 
@@ -220,6 +228,7 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
           resetPasswordExpires: null,
           adminVerifiedAt: admin ? new Date() : null,
           isAdmin: admin,
+          ...(admin && googleSetupId() ? { verifiedMailSetupId: googleSetupId() } : {}),
         },
         $inc: { sessionVersion: 1 },
       },
@@ -228,6 +237,7 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid or expired password reset token" });
     }
 
+    if (admin && googleSetupId()) req.app.locals.onMailVerified?.();
     return res.status(200).json({
       success: true,
       message: "Password updated successfully! Please sign in with your new password.",

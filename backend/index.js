@@ -1,3 +1,5 @@
+import { googleSetupId } from "./services/googleMail.service.js";
+import User from "./models/User.js";
 import express from "express";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
@@ -42,6 +44,7 @@ if (
   fatal("FATAL: CORS_ORIGIN must be set when NODE_ENV is production.");
 }
 
+const setupId = googleSetupId();
 const catalogOnly = process.env.ALLOW_CATALOG_ONLY === "true" && !isEmailConfigured();
 if (process.env.NODE_ENV === "production") {
   if (!catalogOnly && !isEmailConfigured()) {
@@ -85,6 +88,12 @@ const Sentry = await initErrorTracking();
 
 const app = express();
 let ready = false;
+app.locals.mailSetup = Boolean(setupId);
+app.locals.onMailVerified = () => {
+  if (!app.locals.mailSetup) return;
+  app.locals.mailSetup = false;
+  if (process.env.NODE_ENV !== "test") initTelegramBot();
+};
 let expiryTimer;
 
 // Only enable proxy trust when deployed behind Railway/Render (one trusted proxy).
@@ -132,12 +141,17 @@ app.use("/api", (req, res, next) => {
 });
 
 app.get("/api/config/store", (req, res) => {
-  res.set("Cache-Control", "no-store").json({ catalogOnly });
+  res.set("Cache-Control", "no-store").json({
+    catalogOnly: catalogOnly || app.locals.mailSetup,
+    mailSetup: app.locals.mailSetup,
+  });
 });
 
-if (catalogOnly) {
-  logger.warn("Catalog only. Accounts, checkout and payments are paused until email is configured.");
+if (catalogOnly || setupId) {
   app.use("/api", (req, res, next) => {
+    if (!catalogOnly && !app.locals.mailSetup) return next();
+    if (app.locals.mailSetup && req.method === "POST" &&
+        /^\/users\/(register|forgot-password|reset-password)\/?$/.test(req.path)) return next();
     if (req.method === "GET" && /^\/products(?:\/|$)/.test(req.path)) return next();
     return res.status(503).json({ success: false, message: "Browsing only. Accounts and checkout are temporarily unavailable." });
   });
@@ -210,6 +224,12 @@ const connectWithRetry = async () => {
         throw new Error("Checkout requires a replica set or sharded cluster");
       }
       await Order.init();
+      if (setupId) {
+        const admins = (process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map(s => s.trim());
+        app.locals.mailSetup = !(await User.exists({
+          email: { $in: admins }, verifiedMailSetupId: setupId, adminVerifiedAt: { $ne: null },
+        }));
+      }
       await expireReservations();
       logger.info("MongoDB connected", { attempt });
       return true;
@@ -232,8 +252,8 @@ const connectWithRetry = async () => {
 connectWithRetry().then((connected) => {
   if (!connected) process.exit(1);
   ready = true;
-  if (!catalogOnly) initTelegramBot();
   if (process.env.NODE_ENV === "test") return;
+  if (!catalogOnly && !app.locals.mailSetup) initTelegramBot();
   const sweep = async () => {
     try {
       await expireReservations();

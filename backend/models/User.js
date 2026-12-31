@@ -25,6 +25,7 @@ const userSchema = new mongoose.Schema(
     },
     sessionVersion: { type: Number, default: 0 },
     adminVerifiedAt: { type: Date, default: null },
+    verifiedMailSetupId: { type: String, select: false },
     isAdmin: {
       type: Boolean,
       default: false,

@@ -1,3 +1,4 @@
+import { googleSetupId, sendGoogleReset } from "./googleMail.service.js";
 import nodemailer from "nodemailer";
 import { logger } from "../utils/logger.js";
 
@@ -15,6 +16,7 @@ const canUseResend = () => Boolean(
 );
 
 export const isEmailConfigured = () =>
+  process.env.GMAIL_SCRIPT_URL?.trim() ? Boolean(googleSetupId()) :
   canUseResend() || Boolean(isSmtpConfigured() && Number(process.env.SMTP_PORT));
 
 let transporter;
@@ -42,6 +44,7 @@ export const sendResetEmail = async (to, rawToken) => {
   }
 
   try {
+    if (googleSetupId()) return await sendGoogleReset(to, rawToken);
     const message = {
       from: process.env.SMTP_FROM,
       to,

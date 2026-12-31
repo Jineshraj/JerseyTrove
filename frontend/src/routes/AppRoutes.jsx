@@ -23,12 +23,13 @@ import NotFound from "../pages/NotFound";
 
 import { useCatalogOnly } from "../context/store";
 
-const AppRoutes = () => {
+const AppRoutes = ({ mailSetup }) => {
   const catalogOnly = useCatalogOnly();
   const { pathname } = useLocation();
   if (/^\/(cart|checkout|orders|profile|favourite|login|signup|forgot-password|admin)\/?$/i.test(pathname)) {
     if (catalogOnly === null) return null;
-    if (catalogOnly) return <Navigate to="/" replace />;
+    const setupPage = mailSetup && /^\/(signup|forgot-password)\/?$/i.test(pathname);
+    if (catalogOnly && !setupPage) return <Navigate to="/" replace />;
   }
   return (
     <Routes>
@@ -56,8 +57,8 @@ const AppRoutes = () => {
 
       {/* Auth routes */}
       <Route path="/login" element={<Login />} />
-      <Route path="/signup" element={<Signup />} />
-      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/signup" element={<Signup mailSetup={mailSetup} />} />
+      <Route path="/forgot-password" element={<ForgotPassword mailSetup={mailSetup} />} />
 
       {/* PROTECTED ADMIN ROUTE: Only accessible by authenticated Admins */}
       <Route element={<AdminRoute />}>

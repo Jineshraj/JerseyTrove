@@ -1,3 +1,4 @@
+import { mockGoogle } from "./mock-google.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -18,15 +19,21 @@ const db = await MongoMemoryReplSet.create({
   replSet: { count: 1 },
 });
 let api, vite, browser;
+const localFetch = globalThis.fetch;
+const owner = "owner@example.test";
 try {
   // Real routes on loopback, fresh data, no real payment or external services.
   const origin = "http://127.0.0.1:5189";
   Object.assign(process.env, {
     NODE_ENV: "test", PORT: "0", MONGO_URI: db.getUri(), JWT_SECRET: "isolated-test-secret",
     CORS_ORIGIN: origin, ADMIN_UPI_IDS: "sandbox@example", TELEGRAM_BOT_TOKEN: "",
-    SENTRY_DSN: "", ADMIN_EMAILS: "", SMTP_HOST: "", TRUST_PROXY: "0",
-    ALLOW_CATALOG_ONLY: "false", RESEND_API_KEY: "",
+    SENTRY_DSN: "", ADMIN_EMAILS: owner, SMTP_HOST: "", TRUST_PROXY: "0",
+    ALLOW_CATALOG_ONLY: "true", RESEND_API_KEY: "",
+    GMAIL_SCRIPT_URL: "https://script.google.com/macros/s/local-test-script/exec",
+    GMAIL_SCRIPT_SECRET: "b".repeat(64),
   });
+  const google = mockGoogle(process.env.GMAIL_SCRIPT_SECRET);
+  globalThis.fetch = google.fetch;
   ({ server: api } = await import("../index.js"));
   while (!api.listening) await pause(50);
   const backend = "http://127.0.0.1:" + api.address().port;
@@ -37,11 +44,7 @@ try {
   assert.equal((await fetch(backend + "/health")).status, 200);
   const email = "buyer@example.test";
   const password = "Checkout-Test-789";
-  const registration = await fetch(backend + "/api/users/register", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Test Buyer", email, password }),
-  });
-  assert.equal(registration.status, 200);
+  assert.equal((await fetch(backend + "/api/config/upi")).status, 503);
   const product = await Product.create({
     name: "Test Kit", team: "Test", description: "Local checkout test",
     price: 500, stock: 1, sizes: ["M"], images: [], categories: ["Clubs"],
@@ -62,7 +65,29 @@ try {
     if (url.hostname === "api.postalpincode.in") return route.fulfill({ json: [] });
     return route.abort();
   });
-  await page.goto(origin + "/login");
+  await page.goto(origin + "/signup");
+  await page.locator("#name").fill("Test Owner");
+  await page.locator("#email").fill(owner);
+  await page.locator("#password").fill(password);
+  await page.getByRole("button", { name: /register/i }).click();
+  await page.waitForURL(origin + "/forgot-password");
+  await page.getByRole("button", { name: /send reset token/i }).click();
+  const input = page.getByPlaceholder(/64-char/);
+  await input.waitFor();
+  assert.equal(google.inbox.length, 1);
+  assert.equal(google.inbox[0].to, owner);
+  assert.equal((await fetch(backend + "/api/config/upi")).status, 503);
+  await input.fill(google.inbox[0].body.match(/[a-f0-9]{64}/)[0]);
+  await page.locator("#newPassword").fill("NewOwnerPassword-456");
+  await page.getByRole("button", { name: /confirm new password/i }).click();
+  await page.waitForURL(origin + "/login");
+  assert.equal((await fetch(backend + "/api/config/upi")).status, 200);
+  console.log("Owner verification and checkout activation passed.");
+  const registration = await fetch(backend + "/api/users/register", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Test Buyer", email, password }),
+  });
+  assert.equal(registration.status, 200);
   await page.locator("input[type=email]").fill(email);
   await page.locator("input[type=password]").fill(password);
   await page.getByRole("button", { name: /sign in/i }).click();
@@ -94,6 +119,7 @@ try {
   assert.deepEqual(errors, []);
   console.log("Mobile checkout, UPI QR, reload, UTR recovery and stock checks passed.");
 } finally {
+  globalThis.fetch = localFetch;
   await browser?.close();
   await vite?.close();
   if (api) await new Promise((done) => api.close(done));
